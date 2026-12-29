@@ -1,0 +1,11 @@
+# Example patch: mount the humanizer plugin into any dsh profile.
+# Use with: dsh --profile <name> --patch ./examples/humanizer.patch.yml
+# For a profile-local install, replace `name` with the package name
+# `dsh-plugin-humanizer` after `dsh plugin --profile <name> add file:<repo>`.
+- insert:
+    - id: humanizer
+      name: 'file:///F:/CODE/cuobiezi/lib/index.js'
+      config:
+        enabled: true
+        seed: 42
+        error_rate_per_100_chars: 1.2

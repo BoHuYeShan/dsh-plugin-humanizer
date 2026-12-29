@@ -36,3 +36,7 @@ target/
 
 # ---- WorkBuddy 工作区内部数据 ----
 .workbuddy/
+
+# ---- 本项目构建/临时目录 ----
+lib/
+.tmp/
