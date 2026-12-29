@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-humanizer",
-  "version": "0.1.0",
-  "description": "DSH plugin: output-side probabilistic typo humanizer for role-play plus a homophone-pun comprehension aid. Never changes the model prompt or generation.",
+  "version": "0.2.0",
+  "description": "DSH plugin: frontend display-layer probabilistic typo humanizer for role-play (view-only, session history and KV cache stay clean) plus a homophone-pun comprehension aid.",
   "type": "module",
   "license": "MIT",
   "main": "lib/index.js",
@@ -11,6 +11,7 @@
       "types": "./lib/index.d.ts",
       "default": "./lib/index.js"
     },
+    "./client": "./lib/client.js",
     "./core": {
       "types": "./lib/core/index.d.ts",
       "default": "./lib/core/index.js"
@@ -27,11 +28,15 @@
   "files": [
     "lib",
     "data",
+    "config.json",
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "tsx --test tests/*.test.ts",
+    "gen": "node scripts/gen-data.mjs",
+    "expand": "node scripts/expand-lexicon.mjs",
+    "build:client": "node scripts/build-client.mjs",
+    "build": "node scripts/gen-data.mjs && tsc -p tsconfig.json && node scripts/build-client.mjs",
+    "test": "node scripts/gen-data.mjs && tsx --test tests/*.test.ts",
     "sim": "tsx src/cli.ts",
     "prepublishOnly": "npm run build"
   },
@@ -40,7 +45,13 @@
     "dsh": ">=0.2.2-rc.1 <0.3.0"
   },
   "dsh": {
-    "manifestVersion": 1
+    "manifestVersion": 1,
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "~3.19.0",
@@ -48,14 +59,20 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.3.0",
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-llm": "^0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-store": "^0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.2.2-rc.1",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
     "@types/node": "^22.0.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "esbuild": "^0.28.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }

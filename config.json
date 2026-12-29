@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "seed": 42,
+  "error_rate_per_100_chars": 2.5,
+  "nasal_confusion_prob": 0.15,
+  "flat_retroflex_prob": 0.08,
+  "fuzzy_sound_prob": 0.05,
+  "habit_word_prob": 0.1,
+  "candidate_click_prob": 0.2,
+  "hand_slip_prob": 0.08,
+  "homophone_prob": 0.18,
+  "punctuation_prob": 0.05,
+  "self_correction_prob": 0.05,
+  "lookahead_chars": 6,
+  "lookahead_words": 2,
+  "click_tau": 1.2,
+  "first_candidate_weight": 1.25,
+  "habit_boost": 4,
+  "use_default_habits": true,
+  "default_view": "surface",
+  "protected_words": [],
+  "replacement_preferences": [
+    { "target": "因为", "surface": "应位", "prob": 0.35, "types": ["habit", "nasal", "candidate_click"] },
+    { "target": "中心", "surface": "中兴", "prob": 0.25, "types": ["nasal", "candidate_click"] },
+    { "target": "已经", "surface": "以经", "prob": 0.5, "types": ["homophone", "habit"] },
+    { "target": "在", "surface": "再", "prob": 0.2, "types": ["zai_zai"] }
+  ],
+  "puns_enabled": true
+}

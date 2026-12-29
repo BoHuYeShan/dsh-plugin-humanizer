@@ -1,8 +1,14 @@
 # dsh-plugin-humanizer
 
-DeepSeek Harness（`dsh`）的输出侧“人类打字感”插件 + 可独立运行的 TypeScript 库 / CLI。
+DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + 可独立运行的 TypeScript 库 / CLI。
 
-**它不碰模型。** 提示词、模型请求、推理块、工具调用都不修改；只在助手回复的文本流经过 `llm/stream` waterfall 之后，做**有界的、可复现的、低概率的表面替换**，让角色扮演回复带一点像真人打字的错字 / 漏字 / 标点手滑。同时提供 `homophone_pun` 工具，给出同音/近音谐音梗候选和解释，作为玩梗或辅助理解的小助手。
+**它不碰模型，也不碰会话记录。** 提示词、模型请求、流式输出、`session` 事件、历史消息全部保持模型原文；错字只存在于浏览器渲染层——通过替换 Chat 的助手消息渲染器，把原文在**界面副本**上做有界、可复现、低概率的表面替换。因此：
+
+- 会话历史与模型上下文仍是干净原文 → **不会破坏上一轮回复的 KV Cache 前缀命中率**；
+- 每条回复上方有 **`转化文` / `原文`** 切换按钮，随时对照、复制或验证原文；
+- 错误由插件受控注入，固定 seed 同输入同输出，全部可解释（types / 拼音 / 候选排名 / 原因 / confidence）。
+
+另外保留 `homophone_pun` 工具：给出同音 / 近音谐音梗候选与解释，用于玩梗或辅助理解，只读不改任何消息。
 
 > 仅用于测试、教学、输入法模拟与错别字检测评测；不得用于伪造证据、诈骗、冒充他人或绕过审核。
 
@@ -10,260 +16,198 @@ DeepSeek Harness（`dsh`）的输出侧“人类打字感”插件 + 可独立�
 
 ## 两个目标
 
-| 目标 | 做法 | 界面 |
+| 目标 | 做法 | 入口 |
 | --- | --- | --- |
-| 角色扮演更像真人 | 输出侧后处理，每秒 100 字约 1.2 个“错误点”，可在配置里调高到 2.5（评测基准）或更高 | `llm/stream` waterfall，文本自动生效 |
-| 谐音梗辅助理解 | 根据文本里的词/字找同音、近音替代并生成解释，只读不改原文 | `homophone_pun` 工具 / CLI `--puns` |
+| 角色扮演更像真人 | 浏览器展示层对助手正文做概率化表面替换；默认每 100 字约 2.5 个错误点，可配置 | `lib/client.js`（dsh Web Client 插件） |
+| 谐音梗辅助理解 | 找同音 / 近音替代并生成解释，只读不改原文 | `homophone_pun` 工具 / CLI `--puns` |
 
 ## 目录结构
 
 ```
 .
+├─ config.json                 # 运行时配置（内联进前端 bundle；CLI 也直接可用）
 ├─ data/
-│  ├─ lexicon.json          # 内置词库：常用词 + 常用字（运行时用 pinyin-pro 算拼音）
-│  └─ habits.json           # 默认习惯字偏置表（因为→应位、中心→中兴…）
+│  ├─ lexicon.json             # 词库：575 个常用词/干扰词 + 1212 个常用字（运行时 pinyin-pro 算拼音）
+│  └─ habits.json              # 默认习惯字偏置表（因为→应位、中心→中兴…）
 ├─ docs/
-│  └─ dsh-plugin-protocol.md  # 实测 dsh 0.2.2-rc.1 插件协议摘录
+│  └─ dsh-plugin-protocol.md   # 实测 dsh 0.2.2-rc.1 插件 / 前端协议摘录
 ├─ examples/
-│  ├─ humanizer.patch.yml   # 挂载到 dsh profile 的 patch 示例
-│  └─ demo-config.json      # 复现“因为→应位 / 中心→中兴”的演示配置
+│  ├─ humanizer.patch.yml      # 挂载到 dsh profile 的 patch 示例
+│  ├─ preferences-config.json  # 复现“因为→应位 / 中心→中兴”的偏好配置
+│  └─ demo-config.json         # 旧的演示配置（兼容保留）
+├─ scripts/
+│  ├─ gen-data.mjs             # data/*.json + config.json -> src/generated/data.ts（浏览器安全）
+│  ├─ expand-lexicon.mjs       # 幂等扩充词库（可重复运行）
+│  └─ build-client.mjs         # esbuild 打包 lib/client.js（__ModuleLoader__ 格式）
 ├─ src/
-│  ├─ index.ts              # dsh 插件入口：name / inject / Config / apply
-│  ├─ cli.ts                # 命令行
-│  ├─ config.ts             # 配置默认值、校验、JSON 载入
-│  ├─ ime.ts                # 词库、拼音、混淆音变体、IME 候选与点击模型
-│  ├─ handslip.ts           # 邻键/重复/漏键/交换、标点、形近字表
-│  ├─ planner.ts            # ErrorPlanner：为词/字/标点生成错误计划
-│  ├─ streamer.ts           # TypoStreamer：feed()/flush()，前瞻缓冲，白名单
-│  ├─ manifest.ts           # ErrorManifest 数据结构
-│  ├─ pun/index.ts          # 谐音梗推荐
-│  └─ core/index.ts         # 纯库出口
+│  ├─ index.ts                 # dsh 宿主入口：name / inject / Config / apply（只注册谐音工具，不监听 llm/stream）
+│  ├─ client/index.tsx         # 前端展示层：替换 assistant-step 渲染器 + 原文/转化文切换
+│  ├─ generated/data.ts        # 自动生成：LEXICON_DATA / DEFAULT_HABITS / RUNTIME_CONFIG
+│  ├─ cli.ts                   # 命令行（--view surface|original|both）
+│  ├─ config.ts                # 配置默认值、校验（含 replacement_preferences / default_view）
+│  ├─ config-node.ts           # Node 专用：loadConfigFile
+│  ├─ ime.ts                   # 词库、拼音、混淆音变体、IME 候选与点击模型
+│  ├─ handslip.ts              # 邻键/重复/漏键/交换、标点、形近字表
+│  ├─ planner.ts               # ErrorPlanner：错误计划 + 概率替换偏好
+│  ├─ streamer.ts              # TypoStreamer：feed()/flush()，前瞻缓冲，白名单；humanizeForDisplay
+│  ├─ manifest.ts              # ErrorManifest 数据结构
+│  ├─ pun/index.ts             # 谐音梗推荐
+│  └─ core/index.ts            # 纯库出口（浏览器安全）
 ├─ tests/
-│  ├─ humanizer.test.ts     # 核心 15 项
-│  └─ plugin.test.ts        # dsh 插件契约 / 流转换 7 项
+│  ├─ humanizer.test.ts        # 核心行为 15 项
+│  ├─ plugin.test.ts           # 宿主契约 5 项
+│  └─ display.test.ts          # 偏好/词库/前端 bundle 12 项
 ├─ package.json
 └─ tsconfig.json
 ```
 
 ## 安装与构建
 
-要求 Node.js ≥ 22（实测 v22.23.4，TypeScript 5.9.3，pinyin-pro 3.x）。
+要求 Node.js ≥ 22（实测 v22.23.4）。
 
 ```bash
 npm install
-npm run build      # tsc -> lib/
-npm test           # tsx --test tests/*.test.ts
+npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
+npm test           # gen-data -> tsx --test tests/*.test.ts（32 项）
 ```
 
-## CLI 用法
+`npm run build` 会：
+
+1. 读取 `data/lexicon.json`、`data/habits.json` 与根目录 `config.json`，生成 `src/generated/data.ts`（核心引擎不再依赖 `node:fs`，可整体跑在浏览器里）；
+2. `tsc` 输出宿主侧 `lib/index.js`、CLI 等；
+3. `esbuild` 把 `src/client/index.tsx` + 引擎 + 词库 + 配置 + pinyin-pro 打成 `lib/client.js`（`window.__ModuleLoader__.load({ id, factory })` 格式；`react`、`react/jsx-runtime`、`@deepseek-ai/dsh-client-ui-primitives` 作为共享基座保持 external）。
+
+> **前端配置是构建期内联的**：改 `config.json`（或指定 `node scripts/build-client.mjs --config my-config.json`）后需重新 `npm run build` / `npm run build:client`，再刷新 dsh Web 页面即可生效。
+
+## 在 dsh 中启用
 
 ```bash
-# 1) 直接用默认配置（lookahead 前瞻、seed=42、错误率 1.2/100 字）
-node lib/cli.js --text "因为中心真正重要。"
-
-# 2) 自定义参数 / 配置文件 / JSON 输出
-node lib/cli.js --text "因为中心真正重要。" --seed 42 --rate 2.5 --json
-node lib/cli.js --file reply.txt --config my-config.json
-
-# 3) 复现规格示例：因为→应位，中心→中兴
-node lib/cli.js --text "因为中心真正重要。" --config examples/demo-config.json
-
-# 4) 谐音梗建议
-node lib/cli.js --text "因为中心真正重要，我们一起去公园散步吧。" --puns --max-puns 6
+# 1) 以本地包挂载（示例 patch 已指向本仓库宿主入口）
+dsh --profile my-profile --patch ./examples/humanizer.patch.yml
+# 2) 或安装进 profile 后再在 profile 的 cordis.patch.yml 里引用包名 dsh-plugin-humanizer
 ```
 
-也可以 `npm link` 后使用 `typo-humanizer ...`，或 `npm run sim -- --text "..."`。
+- **宿主半侧**只提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**，模型输出与会话日志原样保存。
+- **浏览器半侧**由 dsh 的客户端模块系统按 `package.json` 的 `dsh.client`（`platform: "web"`）自动扫描并加载 `lib/client.js`；它向 `conversation.chat.node` 插槽注册 `key: "assistant-step"`、`priority: -100`，遮蔽官方的助手节点渲染器。
+- 页面打开 dsh Web GUI 后，每条助手回复顶部出现 `转化文 | 原文` 小切换条；默认视图由 `config.json` 的 `default_view` 决定（`surface` 或 `original`）。
 
-### 实际示例输出
+## 前端展示层行为
 
-**A. 角色扮演（`--seed 7 --rate 2.5`，约 65 字里 2 处手滑）**
-
-```
-surface: 笨蛋，今天辛苦啦。因为中心真正重要，所以我一直再这里陪着你，别忘了早点休息哦。明天也药开开心心的，我们一起去公园散步吧，晚安。
-errors (2):
-1. 在 -> 再 [candidate_click+click_order] zai->zai rank 1 -> 2 conf 0.78 | 候选误点+候选点击顺序误选
-2. 要 -> 药 [homophone] yao->yao rank 1 -> 2 conf 0.69 | 同音字误用
-```
-
-**B. 规格目标（`--config examples/demo-config.json`，seed=2）**
-
-```
-surface: 应位中兴真正重要。
-errors (2):
-1. 因为 -> 应位 [habit+nasal+candidate_click] yinwei->yingwei rank 1 -> 3 conf 0.87 | 习惯字偏置+前后鼻音混淆+候选误点
-2. 中心 -> 中兴 [nasal+candidate_click] zhongxin->zhongxing rank 1 -> 1 conf 0.78 | 前后鼻音混淆+候选误点
-```
-
-JSON 形式：
-
-```json
-{
-  "surface": "应位中兴真正重要。",
-  "errors": [
-    {
-      "target": "因为",
-      "surface": "应位",
-      "types": ["habit", "nasal", "candidate_click"],
-      "pinyin": "yinwei->yingwei",
-      "theoretical_rank": 1,
-      "click_rank": 3,
-      "reason": "习惯字偏置+前后鼻音混淆+候选误点",
-      "confidence": 0.87
-    },
-    {
-      "target": "中心",
-      "surface": "中兴",
-      "types": ["nasal", "candidate_click"],
-      "pinyin": "zhongxin->zhongxing",
-      "theoretical_rank": 1,
-      "click_rank": 1,
-      "reason": "前后鼻音混淆+候选误点",
-      "confidence": 0.78
-    }
-  ]
-}
-```
-
-**C. 谐音梗建议**
-
-```
-- [homophone] “因为”（yīn wèi）与“音位”（yīn wèi）同音，可作谐音双关。
-- [homophone] “中心”（zhōng xīn）与“重心”（zhòng xīn）同音，可作谐音双关。
-- [homophone] “中心”（zhōng xīn）与“忠心”（zhōng xīn）同音，可作谐音双关。
-- [homophone] “真正”（zhēn zhèng）与“真证”（zhēn zhèng）同音，可作谐音双关。
-- [homophone] “重要”（zhòng yào）与“中药”（zhòng yào）同音，可作谐音双关。
-```
+- **只改显示**：渲染时对每个文本块调用 `humanizeText(block.text, cfg, '<节点key>#<块index>')`，得到界面副本；会话事件、复制到会话历史的文本、下一轮发给模型的消息都还是原文。
+- **原文可对照**：`转化文` / `原文` 按钮本地切换，`转化文` 模式下显示“界面注入 N 处”；对话内代码块、行内代码、URL、ASCII、数字、`protected_words` 不参与替换。
+- **稳定复现**：每条消息的 seedKey 由节点 key 派生，重渲染 / 切换视图 / 流式增量不会改变已显示的错字位置（规划只依赖 `(seed, 文本单元序号)`）。
+- **推理内容**：思考块始终显示原文（不注入错字），折叠时不额外展开。
 
 ## 配置
 
-默认值见 `src/config.ts` 的 `defaultConfig()`，JSON 覆盖示例：
+`config.json` 示例（节选）：
 
 ```json
 {
   "enabled": true,
   "seed": 42,
-  "error_rate_per_100_chars": 1.2,
-  "nasal_confusion_prob": 0.14,
+  "error_rate_per_100_chars": 2.5,
+  "nasal_confusion_prob": 0.15,
   "flat_retroflex_prob": 0.08,
   "fuzzy_sound_prob": 0.05,
   "habit_word_prob": 0.10,
-  "candidate_click_prob": 0.22,
+  "candidate_click_prob": 0.20,
   "hand_slip_prob": 0.08,
   "homophone_prob": 0.18,
   "punctuation_prob": 0.05,
-  "self_correction_prob": 0.15,
+  "self_correction_prob": 0.05,
   "lookahead_chars": 6,
   "lookahead_words": 2,
   "click_tau": 1.2,
   "first_candidate_weight": 1.25,
   "habit_boost": 4,
-  "whitelist_patterns": ["https?://\\S+", "[A-Za-z0-9_]+", "\\d+"],
-  "protected_words": ["张三丰"],
-  "habit_words": { "因为": "应位" },
   "use_default_habits": true,
-  "puns_enabled": true
+  "default_view": "surface",
+  "protected_words": [],
+  "replacement_preferences": [
+    { "target": "因为", "surface": "应位", "prob": 0.35, "types": ["habit", "nasal", "candidate_click"] },
+    { "target": "中心", "surface": "中兴", "prob": 0.25, "types": ["nasal", "candidate_click"] },
+    { "target": "已经", "surface": "以经", "prob": 0.5, "types": ["homophone", "habit"] }
+  ]
 }
 ```
 
-| 字段 | 说明 |
-| --- | --- |
-| `error_rate_per_100_chars` | 每个“可变换字符”成为错误点的概率（`p = 1-(1-rate/100)^len`）。角色扮演默认 `1.2`，偏评测可用 `2.5`。`self_correction_prob` 会让一部分错误点不落地（前瞻拦截）。 |
-| `*_prob` | 错误点命中后各策略的相对权重；为 0 即禁用。`punctuation_prob` 对标点是独立门控。 |
-| `lookahead_chars` | 流式前瞻保留字符数（最小按 4 处理，保证 4 字词完整匹配）。 |
-| `click_tau` / `first_candidate_weight` / `habit_boost` | 点击模型 `P(click=k) ∝ exp(-|k-anchor|/tau) * habit_weight[k]`；第一候选加权，习惯错词加权。 |
-| `whitelist_patterns` | 正则白名单，命中内容原样透传。代码块（```/~~~）、行内代码、URL、ASCII、数字、`protected_words` 另有内建保护。 |
-| `habit_words` | 长期固定误用表；默认合并 `data/habits.json`，`use_default_habits:false` 可关闭默认表。 |
-| `puns_enabled` | 是否注册 `homophone_pun` 工具。 |
+### 概率替换偏好 `replacement_preferences`
 
-## 错误类型与 manifest
-
-| `types` 取值 | 含义 |
-| --- | --- |
-| `nasal` | 前后鼻音混淆：in/ing、en/eng、an/ang、ian/iang、uan/uang |
-| `flat_retroflex` | 平翘舌：z/zh、c/ch、s/sh |
-| `fuzzy` | 模糊音：n/l、f/h |
-| `candidate_click` | IME 候选误点（拼音对，点错候选） |
-| `click_order` | 理论候选顺序与实际点击顺序不同 |
-| `habit` | 习惯字偏置（长期固定错法） |
-| `homophone` / `grammar_de` / `zai_zai` / `ji_yi` / `wei_mo` / `shape_similar` | 同音字、的/得/地、在/再、己/已、未/末、形近字 |
-| `hand_slip_adjacent` / `hand_slip_repeat` / `hand_slip_missing` / `hand_slip_swap` | 邻键、重复按键、漏键、相邻交换 |
-| `punctuation` / `cn_en_switch` | 标点全半角、中英文输入法未切换 |
-
-每条 `ErrorEntry` 字段：`target, surface, types, pinyin, theoretical_rank, click_rank, reason, confidence`。
-
-- `theoretical_rank`：正确词在**正确拼音**候选表中的 1-based 排名。
-- `click_rank`：实际点击的词在**屏幕实际候选表**中的 1-based 排名；`0` 表示原始按键/标点（未走候选）。
-- `confidence`：按 `types` 数量计算的确定性启发式值，仅用于排序/过滤参考，不是统计置信度。
-
-## 作为 dsh 插件使用
-
-插件入口 `lib/index.js`（源 `src/index.ts`）按 dsh 0.2.2-rc.1 的命名空间插件协议导出 `name / inject / Config / apply`，**没有 default export**。
-
-### 挂载方式一：`--patch`（已验证）
+- `target`：命中的正确词/字；`surface`：要替换成的表面形式；`prob`（0..1，默认 1）：该偏好在错误点被选中的概率；`types`（可选）：显式错误类型标签，缺省时自动推断为 `preference` + 拼音差异类型（nasal / flat_retroflex / fuzzy / homophone）。
+- 同一 `target` 配多条时按 `prob` 加权抽取；`prob` 之和小于 1 的剩余概率留给常规策略（混淆音、候选误点、手误等）。
+- 偏好只在“错误点”触发——仍受 `error_rate_per_100_chars`、`self_correction_prob` 与白名单约束，不会把每处都改掉。
+- 例：`examples/preferences-config.json` 把错误率拉满并只启用偏好，可稳定复现规格示例：
 
 ```bash
-dsh --profile headless --patch ./examples/humanizer.patch.yml --dump-config
+node lib/cli.js --text "因为中心真正重要。" --config examples/preferences-config.json --view both
+# original: 因为中心真正重要。
+# surface: 应位中兴真正重要。
+# 1. 因为 -> 应位 [habit+nasal+candidate_click] yinwei->yingwei rank 1 -> 3 | 习惯字偏置+前后鼻音混淆+候选误点
+# 2. 中心 -> 中兴 [nasal+candidate_click] zhongxin->zhongxing rank 1 -> 1 | 前后鼻音混淆+候选误点
 ```
 
-`examples/humanizer.patch.yml`：
+## 词库扩充
 
-```yaml
-- insert:
-    - id: humanizer
-      name: 'file:///F:/CODE/cuobiezi/lib/index.js'
-      config:
-        enabled: true
-        seed: 42
-        error_rate_per_100_chars: 1.2
-```
-
-### 挂载方式二：装进 profile（推荐日常使用）
+`data/lexicon.json` 现有 **575 个词**（原 249）+ **1212 个常用字**，新增内容包括日常/角色扮演词汇与刻意加入的同音/近音干扰项（如 朋友/盆友、视频/视屏、关系/关心、眼睛/眼镜、睡觉/水饺、账号/帐号、零食/零时、童话/通话、放松/放送…）。候选按频率排序，目标词通常排第一，干扰项排其后，因此候选误点、前后鼻音等统计更接近真实输入法。
 
 ```bash
-# 1) 把本地包加入 profile（dsh 内部转调 pnpm）
-dsh plugin --profile <你的profile> add file:F:/CODE/cuobiezi
-# 2) 在该 profile 的 cordis.patch.yml 或 --patch 文件中加入一行
+node scripts/expand-lexicon.mjs   # 幂等合并新增词表（改脚本里的 additions 即可继续加词）
+npm run gen                       # 同步 src/generated/data.ts
 ```
 
-```yaml
-- insert:
-    - id: humanizer
-      name: dsh-plugin-humanizer
-      config:
-        error_rate_per_100_chars: 1.2
-        seed: 42
+## CLI 用法
+
+```bash
+node lib/cli.js --text "因为中心真正重要，我们一起去公园散步吧。" --config config.json
+node lib/cli.js --text "因为中心真正重要。" --config examples/preferences-config.json --view both
+node lib/cli.js --text "因为中心真正重要。" --view original
+node lib/cli.js --text "因为中心真正重要。" --view original --json   # {original, surface, view, errors}
+node lib/cli.js --text "因为中心真正重要，我们一起去公园散步吧。" --puns
 ```
 
-> 上文的 `file:` 安装与真实模型对话未在本机自动执行（避免消耗你的模型额度 / 改动现有 profile）；已用临时 `DSH_HOME` 验证了 `--dump-config` 组合与 `--dump-config-schema` 实际导入插件并读取 `Config`。
+默认配置 `seed=1` 的角色扮演示例（`error_rate_per_100_chars=2.5`）：
 
-### 插件运行时行为
+```
+surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直在这里陪着你，别忘了早点休息哦。明天也要开开心心的，我们一起去公园散步吧，晚安。
+```
 
-- **只拦截主对话请求**：`ctx.on('llm/stream', ...)` 中 `options.purpose !== undefined` 的辅助调用（会话标题、压缩等）直接 `next()` 透传。
-- **只改文本块**：`text-delta` 经 `TypoStreamer.feed()` 输出新 delta；对应 `block-end` 的 `text` 被改写为“已发出 delta 的精确拼接”，保证流式显示、落盘消息和后续历史一致。`tool-call-delta`、`reasoning-delta` 及其他块原样透传。
-- **delta-only 适配器**：没有 `block-end` 时，在 `finish` 之前 `flush()` 并补发剩余 `text-delta`。
-- **seed**：配置 seed 与会话 id / 请求序号做一次 FNV 混合，同一会话内同一请求可复现，不同回合约有变化。
-- **工具**：`homophone_pun` 只读，参数 `{ text, max_puns? }`，返回 `{ puns: [{original, pun, pinyin, kind, explanation}] }`。
+（`辛苦→心苦`、`重要→中药` 等，均为界面/CLI 的表面输出。）
 
-## 流式与确定性设计
+## 错误类型覆盖
 
-- `TypoStreamer.feed(chunk)` 返回当前可安全追加的文本增量，`flush()` 返回尾部；**只有 append，不撤回**。
-- 前瞻：中文处理前要求后面还留有 `max(4, lookahead_chars)` 个字符，否则等待下一块；短回复在 `flush()` 时一次性吐出（dsh 中即 `block-end`/`finish` 时）。
-- 所有随机性由 `deriveRng(seed, 'u', unitIndex, purpose)` 派生：同一输入无论怎样切 chunk，分词、错误位置、候选选择、manifest 都完全一致（测试覆盖）。
-- 白名单原子原样透传；围栏代码块（``` 或 ~~~）在行首识别，整块复制；行内代码、URL、ASCII 词、数字、`protected_words` 同样跳过。
-- `self_correction_prob` 在纯文本输出侧的含义是：**前瞻阶段把这次错误拦截掉，直接输出正确文本**，不会出现“先错后删”。
+| 类型 | 示例 |
+| --- | --- |
+| 传统错别字 / 同音字 | 重要→中药、零食→零时、辛苦→心苦 |
+| 形近与教学对 | 的/得/地、在/再、己/已、未/末 |
+| 前后鼻音 | 因为 yinwei→yingwei、中心 zhongxin→zhongxing、担心→当心、朋友→盆友 |
+| 平翘舌 | 真正 zhēnzhèng 平翘舌候选、z/zh c/ch s/sh |
+| 模糊音 | 你 ni→li、放松 fangsong↔hangsong 等 n/l、f/h |
+| 输入法候选误选 / 点击顺序 | 正确拼音下点错第 k 个候选，`P(click=k) ∝ exp(-|k-anchor|/tau) * habit_weight` |
+| 习惯字偏置 | habit_words + `habit_boost` 提升候选权重 |
+| 概率替换偏好 | `replacement_preferences`（新增） |
+| 手误 | 邻键、重复、漏键、相邻交换、中英文切换 |
+| 标点 / 中英文切换 | 全角→半角、错标点 |
+| 谐音梗 | `homophone_pun` / `--puns` 输出同音、近音候选 + 解释 |
 
-## 已知限制
+## 测试结果
 
-- 这是**输出侧**方案：模型自身生成的 token 未被约束，后处理后的文本会成为会话历史的一部分；若需完全不影响历史，请在 UI 展示层做二次处理。
-- 内置词库约 250 词 + 常用汉字，覆盖日常对话；非常用词退回单字级错误，生僻词/专业术语建议加 `protected_words`。
-- 行内代码按反引号配对识别；不成对的代码样文本会被当作普通字符。
-- `edit_events`（append/backspace/replace/commit）没有实现：`llm/stream` 协议是只追加的，撤回式的编辑事件与“不干扰模型输出”的目标冲突，因此改为前瞻拦截。
-- 未做真实模型端到端调用验证；插件加载、流转换、工具执行由单测 + `dsh --dump-config-schema` 验证。
+```
+npm test
+# tests 32
+# pass 32
+# fail 0
+```
 
-## dsh 插件协议速览
+覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
 
-详见 [`docs/dsh-plugin-protocol.md`](docs/dsh-plugin-protocol.md)（基于本机 dsh 0.2.2-rc.1 的包与源码实测）。
+另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view` 等新字段。
 
-## 测试覆盖
+## 设计约束与限制
 
-`npm test`：22 项全部通过。覆盖前后鼻音、平翘舌、模糊音、同音/形近字与的得地/在再/己已/未末、习惯字、候选点击与点击分布、邻键/重复/漏键/交换手误、标点与中英文切换、白名单、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、插件导出形态、`llm/stream` 过滤与 `block-end` 重写、delta-only 流。
+- **有意不提供 `edit_events`（回退修正）**：展示层只做确定性替换；`self_correction_prob` 在前瞻阶段拦截错误，不输出再撤回。
+- **遮蔽整个 `assistant-step` 节点渲染器**：dsh 的 slot 机制只允许同 key 低优先级替换、不允许“包装”，且子插槽只能由官方条目声明。因此替换后的消息不再渲染图片附件块、文件提及链接菜单与选区手势交互；推理块以简易 `<details>` 呈现。文本正文、流式输出、分组（`groupPart`）与错误注入均正常。
+- **前端配置为构建期内联**：dsh 客户端插件加载器不向客户端条目传入宿主行配置，所以改配置后需重新构建前端 bundle（宿主 schema 仍保留全部字段，CLI 与 schema 校验使用同一份 JSON）。
+- 词库 575 词 + 1212 字，生僻词、专业术语、人名地名仍建议放进 `protected_words` 或补充进词库脚本。
+- 仅处展示层：如果用户复制的是渲染后的文字，复制到的是转化文；需要原文时切到 `原文` 或从会话记录/导出日志取（会话记录始终是原文）。
+- 之前的 Python 版本尝试与本插件无关；当前实现不依赖 pypinyin，若环境里残留可执行 `pip uninstall pypinyin` 清理。

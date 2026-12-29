@@ -21,6 +21,7 @@ export const TYPE_LABELS: Record<string, string> = {
   flat_retroflex: '平翘舌混淆',
   fuzzy: '模糊音混淆',
   habit: '习惯字偏置',
+  preference: '概率替换偏好',
   candidate_click: '候选误点',
   click_order: '候选点击顺序误选',
   homophone: '同音字误用',
@@ -137,6 +138,11 @@ export class ErrorPlanner {
 
     const own = this.eligibleCandidates(targetKey, opts.isWord);
     const theoreticalRank = own.find((c) => c.word === text)?.rank ?? theoreticalRankOf(text, !opts.isWord);
+
+    // Configured probabilistic replacement preferences win over the generic strategies.
+    const preferred = this.planPreference(text, targetPy, targetKey, theoreticalRank, opts, unitIndex);
+    if (preferred) return preferred;
+
     const habit = this.cfg.habit_words[text];
     const habitEntry = habit ? lookupEntry(habit) : undefined;
     const habitPy = habitEntry?.py ?? (habit ? pinyinOf(habit) : undefined);
@@ -195,6 +201,48 @@ export class ErrorPlanner {
       if (plan) return plan;
     }
     return null;
+  }
+
+  /**
+   * Sample a configured replacement preference for this target. Each preference
+   * contributes its `prob` as probability mass at an error site; a total below 1
+   * leaves the remainder to the normal strategies.
+   */
+  private planPreference(
+    text: string,
+    targetPy: string[],
+    targetKey: string,
+    theoreticalRank: number,
+    opts: PlanUnitOptions,
+    unitIndex: number,
+  ): ErrorEntry | null {
+    const prefs = this.cfg.replacement_preferences.filter((p) => p.target === text);
+    if (prefs.length === 0) return null;
+    const total = Math.min(1, prefs.reduce((sum, p) => sum + p.prob, 0));
+    if (total <= 0) return null;
+    const rng = this.rng(unitIndex, 'preference');
+    if (rng() >= total) return null;
+    const roll = rng() * total;
+    let acc = 0;
+    let picked = prefs[prefs.length - 1];
+    for (const p of prefs) {
+      acc += p.prob;
+      if (roll < acc) {
+        picked = p;
+        break;
+      }
+    }
+    const surfPy = pinyinOf(picked.surface);
+    const surfKey = surfPy.join('');
+    if (!surfKey) return null;
+    const clickRank =
+      candidatesForPinyinKey(surfKey).find((c) => c.word === picked.surface && (opts.isWord ? c.word.length > 1 : c.word.length === 1))?.rank ?? 0;
+    const types: string[] = picked.types && picked.types.length > 0 ? [...picked.types] : ['preference'];
+    if (!picked.types || picked.types.length === 0) {
+      const diff = classifyPinyinDiff(targetPy, surfPy);
+      if (diff) types.push(diff);
+    }
+    return this.finish(types, text, picked.surface, `${targetKey}->${surfKey}`, theoreticalRank, clickRank);
   }
 
   private hasCharAlt(text: string, isWord: boolean): boolean {

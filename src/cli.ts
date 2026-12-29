@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { resolveConfig, loadConfigFile, type HumanizerConfigInput } from './config.js';
+import { resolveConfig, type HumanizerConfigInput } from './config.js';
+import { loadConfigFile } from './config-node.js';
 import { humanizeText } from './streamer.js';
 import { suggestPuns } from './pun/index.js';
 
@@ -13,6 +14,7 @@ interface CliArgs {
   json: boolean;
   puns: boolean;
   maxPuns?: number;
+  view?: 'surface' | 'original' | 'both';
   showConfig: boolean;
   help: boolean;
 }
@@ -45,6 +47,9 @@ function parseArgs(argv: string[]): CliArgs {
         break;
       case '--max-puns':
         out.maxPuns = Number(next());
+        break;
+      case '--view':
+        out.view = next() as CliArgs['view'];
         break;
       case '--mode':
         next(); // only lookahead_text is provided by this output-side plugin; accepted for compatibility
@@ -85,7 +90,8 @@ Options:
   --config <path>       JSON config file merged over defaults
   --seed <n>            Override config.seed
   --rate <n>            Override error_rate_per_100_chars
-  --json                Print machine-readable {surface, errors} JSON
+  --view <mode>         surface (default) | original | both
+  --json                Print machine-readable {original,surface,errors} JSON
   --puns                Print homophone-pun suggestions instead of humanizing
   --max-puns <n>        Maximum pun suggestions (default 6)
   --show-config         Print the resolved config JSON and exit
@@ -139,12 +145,23 @@ function main(): void {
   }
 
   const { surface, errors } = humanizeText(text, cfg);
+  const view = args.view ?? cfg.default_view;
+  if (view !== 'surface' && view !== 'original' && view !== 'both') {
+    throw new Error(`--view must be surface, original or both (got ${view})`);
+  }
   if (args.json) {
-    process.stdout.write(`${JSON.stringify({ surface, errors }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ original: text, surface, view, errors }, null, 2)}\n`);
     return;
   }
   const lines: string[] = [];
-  lines.push(`surface: ${surface}`);
+  if (view === 'original') {
+    lines.push(`original: ${text}`);
+  } else if (view === 'both') {
+    lines.push(`original: ${text}`);
+    lines.push(`surface: ${surface}`);
+  } else {
+    lines.push(`surface: ${surface}`);
+  }
   lines.push(`errors (${errors.length}):`);
   errors.forEach((e, i) => {
     lines.push(

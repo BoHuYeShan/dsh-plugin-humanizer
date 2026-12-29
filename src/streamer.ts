@@ -193,13 +193,30 @@ export class TypoStreamer {
   }
 }
 
-/** Convenience one-shot API: humanize a complete string. */
+/**
+ * Convenience one-shot API: humanize a complete string.
+ * `seedKey` scopes the deterministic seed to one message/session (same as TypoStreamer).
+ */
 export function humanizeText(
   text: string,
   config: HumanizerConfig,
+  seedKey = '',
 ): { surface: string; errors: ReturnType<ErrorManifest['toArray']> } {
-  const streamer = new TypoStreamer(config);
+  const streamer = new TypoStreamer(config, seedKey);
   let surface = streamer.feed(text);
   surface += streamer.flush();
   return { surface, errors: streamer.manifest.toArray() };
+}
+
+/**
+ * Display-layer one-shot transform used by the browser plugin: returns the
+ * surface text plus the manifest, without ever mutating the source text.
+ */
+export function humanizeForDisplay(
+  text: string,
+  config: HumanizerConfig,
+  seedKey = '',
+): { surface: string; original: string; errors: ReturnType<ErrorManifest['toArray']> } {
+  const out = humanizeText(text, config, seedKey);
+  return { surface: out.surface, original: text, errors: out.errors };
 }

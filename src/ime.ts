@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { pinyin } from 'pinyin-pro';
+import { LEXICON_DATA } from './generated/data.js';
 import { weightedIndex } from './rng.js';
 
 export type ConfusionKind = 'nasal' | 'flat_retroflex' | 'fuzzy';
@@ -23,11 +23,6 @@ export interface PinyinVariant {
   syllableIndex: number;
 }
 
-interface LexiconData {
-  words: Array<[string, number]>;
-  chars: string;
-}
-
 let cachedLexicon: Map<string, LexEntry> | null = null;
 let cachedByPinyin: Map<string, LexEntry[]> | null = null;
 
@@ -43,9 +38,7 @@ export function pinyinKeyOf(text: string): string {
 
 function buildLexicon(): void {
   if (cachedLexicon) return;
-  const data = JSON.parse(
-    readFileSync(new URL('../data/lexicon.json', import.meta.url), 'utf8'),
-  ) as LexiconData;
+  const data = LEXICON_DATA;
   const entries = new Map<string, LexEntry>();
   const add = (word: string, freq: number): void => {
     if (!word) return;

@@ -1,7 +1,25 @@
-import { readFileSync } from 'node:fs';
+import { DEFAULT_HABITS } from './generated/data.js';
 
 /** Default whitelist: URLs, ASCII words / identifiers and digit runs are never edited. */
 export const DEFAULT_WHITELIST_PATTERNS = ['https?://\\S+', '[A-Za-z0-9_]+', '\\d+'];
+
+export type DisplayView = 'surface' | 'original';
+
+/**
+ * One configured probabilistic replacement preference.
+ * When an error site lands on `target`, the planner picks this surface with
+ * probability `prob` (weights are normalised across preferences for the same
+ * target; a total below 1 leaves the remaining probability mass for the normal
+ * confusion/hand-slip strategies).
+ */
+export interface ReplacementPreference {
+  target: string;
+  surface: string;
+  /** 0..1 selection probability at an error site. Defaults to 1. */
+  prob: number;
+  /** Optional explicit type labels; otherwise inferred (`preference` + pinyin diff). */
+  types?: string[];
+}
 
 export interface HumanizerConfig {
   /** Master switch for the output-side post-processor. */
@@ -40,21 +58,18 @@ export interface HumanizerConfig {
   habit_words: Record<string, string>;
   /** Merge the built-in habit table under `habit_words` (default true). */
   use_default_habits: boolean;
+  /** Configured probabilistic replacement preferences (checked before habit/strategy sampling). */
+  replacement_preferences: ReplacementPreference[];
+  /** Initial view in the browser display layer: transformed text or the original. */
+  default_view: DisplayView;
   /** Enable the homophone-pun helper (tool + CLI). */
   puns_enabled: boolean;
 }
 
-export interface HumanizerConfigInput extends Partial<Omit<HumanizerConfig, 'habit_words'>> {
+export interface HumanizerConfigInput
+  extends Partial<Omit<HumanizerConfig, 'habit_words' | 'replacement_preferences'>> {
   habit_words?: Record<string, string>;
-}
-
-function loadDefaultHabits(): Record<string, string> {
-  try {
-    const raw = readFileSync(new URL('../data/habits.json', import.meta.url), 'utf8');
-    return JSON.parse(raw) as Record<string, string>;
-  } catch {
-    return {};
-  }
+  replacement_preferences?: Array<Partial<ReplacementPreference> & { target: string; surface: string }>;
 }
 
 export function defaultConfig(): HumanizerConfig {
@@ -78,8 +93,10 @@ export function defaultConfig(): HumanizerConfig {
     habit_boost: 4,
     whitelist_patterns: [...DEFAULT_WHITELIST_PATTERNS],
     protected_words: [],
-    habit_words: loadDefaultHabits(),
+    habit_words: { ...DEFAULT_HABITS },
     use_default_habits: true,
+    replacement_preferences: [],
+    default_view: 'surface',
     puns_enabled: true,
   };
 }
@@ -90,6 +107,31 @@ function clampProb(name: string, value: unknown, fallback: number): number {
     throw new Error(`config.${name} must be within [0, 1], got ${value}`);
   }
   return value;
+}
+
+function normalizePreferences(input: unknown): ReplacementPreference[] {
+  if (!Array.isArray(input)) return [];
+  const out: ReplacementPreference[] = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as Record<string, unknown>;
+    const target = typeof item.target === 'string' ? item.target : '';
+    const surface = typeof item.surface === 'string' ? item.surface : '';
+    if (!target || !surface || target === surface) continue;
+    const rawProb = item.prob;
+    const prob =
+      rawProb === undefined
+        ? 1
+        : typeof rawProb === 'number' && Number.isFinite(rawProb)
+          ? Math.min(1, Math.max(0, rawProb))
+          : 1;
+    if (prob <= 0) continue;
+    const types = Array.isArray(item.types)
+      ? item.types.filter((t): t is string => typeof t === 'string' && t.length > 0)
+      : undefined;
+    out.push({ target, surface, prob, ...(types && types.length > 0 ? { types } : {}) });
+  }
+  return out;
 }
 
 /** Merge user input over defaults and validate numeric ranges. */
@@ -103,6 +145,8 @@ export function resolveConfig(input: HumanizerConfigInput = {}): HumanizerConfig
   merged.use_default_habits = input.use_default_habits !== false;
   if (!Array.isArray(input.whitelist_patterns)) merged.whitelist_patterns = base.whitelist_patterns;
   if (!Array.isArray(input.protected_words)) merged.protected_words = base.protected_words;
+  merged.replacement_preferences = normalizePreferences(input.replacement_preferences);
+  merged.default_view = input.default_view === 'original' ? 'original' : 'surface';
 
   if (typeof merged.seed !== 'number' || !Number.isFinite(merged.seed)) {
     throw new Error('config.seed must be a finite number');
@@ -151,12 +195,6 @@ export function resolveConfig(input: HumanizerConfigInput = {}): HumanizerConfig
   merged.whitelist_patterns = merged.whitelist_patterns.filter((p) => typeof p === 'string' && p.length > 0);
   merged.protected_words = merged.protected_words.filter((w) => typeof w === 'string' && w.length > 0);
   return merged;
-}
-
-/** Load a JSON config file and resolve it over defaults. */
-export function loadConfigFile(path: string): HumanizerConfig {
-  const raw = readFileSync(path, 'utf8');
-  return resolveConfig(JSON.parse(raw) as HumanizerConfigInput);
 }
 
 /** Safe regex compilation for user-provided whitelist patterns. */

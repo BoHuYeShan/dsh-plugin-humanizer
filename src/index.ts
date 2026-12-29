@@ -1,27 +1,27 @@
 /**
- * dsh-plugin-humanizer — DeepSeek Harness plugin entry.
+ * dsh-plugin-humanizer — DeepSeek Harness plugin entry (host half).
  *
- * Two output-side capabilities, neither of which touches the model prompt or
- * asks the model to write mistakes:
+ * Since v0.2 the typo humanization lives in the **frontend display layer**
+ * (`src/client/index.tsx`, bundled to `lib/client.js`): the browser renders a
+ * transformed copy of assistant text and offers an 原文 / 转化文 toggle.
+ * Session records, the model prompt, and therefore the KV-cache prefix stay
+ * byte-identical — this host half never intercepts `llm/stream`.
  *
- * 1. `llm/stream` waterfall: post-process assistant text deltas with a bounded
- *    lookahead and a low error rate, so role-play replies read like a human typist.
- *    Tool-call and reasoning chunks are passed through untouched; aux requests
- *    (session title, compaction, …) are skipped via `options.purpose`.
- * 2. `homophone_pun` tool: read-only homophone / near-homophone pun suggestions
- *    with explanations, usable for role-play banter or as a comprehension aid.
+ * What remains on the host:
+ * - Config schema shared with dsh (`Config`); the same JSON shape drives the
+ *   CLI (`typo-humanizer`) and the build-time runtime config inlined into the
+ *   client bundle (`config.json` -> `src/generated/data.ts`).
+ * - `homophone_pun` tool: read-only homophone / near-homophone pun suggestions
+ *   with explanations, usable for role-play banter or comprehension.
  *
  * Protocol notes (verified against @deepseek-ai/dsh 0.2.2-rc.1):
  * - ESM namespace plugin: export `name`, `inject`, `Config`, `apply`; no default export.
  * - Tools are registered through `ctx.tools.register(defineTool({...}))`.
- * - Config is a Schemastery schema; missing fields fall back to our defaults.
  */
 import z from '@deepseek-ai/schemastery';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
-import type { StreamChunk } from '@deepseek-ai/dsh-llm';
 import { DEFAULT_WHITELIST_PATTERNS, defaultConfig, resolveConfig, type HumanizerConfigInput } from './config.js';
-import { TypoStreamer } from './streamer.js';
 import { suggestPuns } from './pun/index.js';
 
 export const name = 'humanizer';
@@ -29,9 +29,16 @@ export const inject = ['tools'];
 
 const defaults = defaultConfig();
 
+const ReplacementPreferenceSchema = z.object({
+  target: z.string().description('Correct word/character the preference applies to.'),
+  surface: z.string().description('Surface form shown instead.'),
+  prob: z.number().default(1).description('Selection probability at an error site (0..1).'),
+  types: z.array(z.string()).default([]).description('Optional explicit error type labels.'),
+});
+
 /** Schemastery schema for the plugin's config row. */
 export const Config = z.object({
-  enabled: z.boolean().default(defaults.enabled).description('Enable output-side humanization.'),
+  enabled: z.boolean().default(defaults.enabled).description('Enable humanization.'),
   seed: z.number().default(defaults.seed).description('Deterministic seed.'),
   error_rate_per_100_chars: z
     .number()
@@ -55,97 +62,20 @@ export const Config = z.object({
   protected_words: z.array(z.string()).default([]),
   habit_words: z.dict(z.string()).default({}),
   use_default_habits: z.boolean().default(true),
+  replacement_preferences: z
+    .array(ReplacementPreferenceSchema)
+    .default([])
+    .description('Probabilistic replacement preferences checked before generic strategies.'),
+  default_view: z
+    .string()
+    .default(defaults.default_view)
+    .description('Initial browser view: "surface" (transformed) or "original".'),
   puns_enabled: z.boolean().default(defaults.puns_enabled),
 });
 
-interface StreamState {
-  streamer: TypoStreamer;
-  out: string;
-}
-
-/**
- * Wrap a downstream chunk stream: transform only assistant text blocks.
- * Text deltas are re-emitted with bounded lookahead; the matching `block-end`
- * text is rewritten to the exact concatenation of emitted deltas so the
- * assembled/persisted message equals what the reader saw.
- */
-export async function* humanizeChunkStream(
-  chunks: AsyncIterable<StreamChunk>,
-  config: HumanizerConfigInput,
-  seedKey = '',
-): AsyncGenerator<StreamChunk> {
-  const cfg = resolveConfig(config);
-  const states = new Map<number, StreamState>();
-
-  const flushState = (index: number, state: StreamState): string => {
-    const tail = state.streamer.flush();
-    state.out += tail;
-    return tail;
-  };
-
-  for await (const chunk of chunks) {
-    if (chunk.type === 'text-delta') {
-      let state = states.get(chunk.index);
-      if (!state) {
-        state = { streamer: new TypoStreamer(cfg, seedKey ? `${seedKey}#${chunk.index}` : ''), out: '' };
-        states.set(chunk.index, state);
-      }
-      const delta = state.streamer.feed(chunk.text);
-      state.out += delta;
-      if (delta) yield { type: 'text-delta', index: chunk.index, text: delta };
-      continue;
-    }
-
-    if (chunk.type === 'block-end') {
-      const state = states.get(chunk.index);
-      if (state && chunk.block.type === 'text') {
-        const tail = flushState(chunk.index, state);
-        if (tail) yield { type: 'text-delta', index: chunk.index, text: tail };
-        states.delete(chunk.index);
-        yield { ...chunk, block: { ...chunk.block, text: state.out } };
-      } else {
-        yield chunk;
-      }
-      continue;
-    }
-
-    if (chunk.type === 'finish') {
-      // Delta-only adapters may never emit block-end; flush their open text blocks first.
-      for (const [index, state] of states) {
-        const tail = flushState(index, state);
-        if (tail) yield { type: 'text-delta', index, text: tail };
-      }
-      states.clear();
-      yield chunk;
-      continue;
-    }
-
-    yield chunk;
-  }
-
-  // Downstream ended without a finish chunk: still flush so no buffered text is lost.
-  for (const [index, state] of states) {
-    const tail = flushState(index, state);
-    if (tail) yield { type: 'text-delta', index, text: tail };
-  }
-  states.clear();
-}
-
-/** Register the stream humanizer and the homophone-pun tool on a dsh context. */
+/** Register the homophone-pun tool on a dsh context. Display humanization happens in the browser. */
 export function apply(ctx: Context, input: HumanizerConfigInput = {}): void {
   const cfg = resolveConfig(input);
-  if (!cfg.enabled) return;
-
-  let requestSeq = 0;
-  // Cordis event augmentation comes from dsh-llm at runtime; the structural cast
-  // keeps this package compilable without depending on internal event typings.
-  const on = (ctx as unknown as { on: (event: string, listener: (...args: any[]) => any) => void }).on.bind(ctx);
-  on('llm/stream', (options: unknown, next: () => AsyncIterable<StreamChunk>) => {
-    const opts = options as { purpose?: string; sessionId?: string };
-    if (opts.purpose !== undefined) return next();
-    const seedKey = `${opts.sessionId ?? 'anon'}#${requestSeq++}`;
-    return humanizeChunkStream(next(), cfg, seedKey);
-  });
 
   if (cfg.puns_enabled && ctx.tools) {
     ctx.tools.register(

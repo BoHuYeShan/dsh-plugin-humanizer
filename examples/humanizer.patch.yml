@@ -1,11 +1,27 @@
 # Example patch: mount the humanizer plugin into any dsh profile.
 # Use with: dsh --profile <name> --patch ./examples/humanizer.patch.yml
-# For a profile-local install, replace `name` with the package name
-# `dsh-plugin-humanizer` after `dsh plugin --profile <name> add file:<repo>`.
+#
+# The host half (this entry) only registers the config schema and the
+# `homophone_pun` tool; typo humanization runs in the browser display layer
+# (`lib/client.js`, loaded automatically by dsh-client-modules because
+# package.json declares `dsh.client`).
+#
+# The browser-side runtime config is inlined from ./config.json at build time:
+# edit config.json, run `npm run build`, then reload the dsh Web page.
 - insert:
     - id: humanizer
       name: 'file:///F:/CODE/cuobiezi/lib/index.js'
       config:
         enabled: true
         seed: 42
-        error_rate_per_100_chars: 1.2
+        error_rate_per_100_chars: 2.5
+        default_view: surface
+        replacement_preferences:
+          - target: 因为
+            surface: 应位
+            prob: 0.35
+            types: [habit, nasal, candidate_click]
+          - target: 中心
+            surface: 中兴
+            prob: 0.25
+            types: [nasal, candidate_click]
