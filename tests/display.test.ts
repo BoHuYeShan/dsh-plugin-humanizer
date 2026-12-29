@@ -12,6 +12,7 @@ import {
   type HumanizerConfigInput,
 } from '../src/core/index.js';
 import { LEXICON_DATA, DEFAULT_HABITS, RUNTIME_CONFIG } from '../src/generated/data.js';
+import { candidatesForPinyinKey } from '../src/ime.js';
 
 const require = createRequire(import.meta.url);
 
@@ -42,10 +43,38 @@ test('generated data stays in sync with data/*.json', () => {
   assert.deepEqual(LEXICON_DATA.words, lex.words);
   assert.equal(LEXICON_DATA.chars, lex.chars);
   assert.deepEqual(DEFAULT_HABITS, habits);
-  assert.ok(lex.words.length >= 500, `lexicon should be expanded, got ${lex.words.length} words`);
+  assert.ok(lex.words.length >= 1000, `lexicon should be expanded, got ${lex.words.length} words`);
   const set = new Set(lex.words.map(([w]: [string, number]) => w));
-  for (const w of ['盆友', '视频', '视屏', '关系', '关心', '朋友', '睡觉', '水饺', '眼镜', '眼睛', '账号', '帐号']) {
+  for (const w of [
+    '盆友', '视频', '视屏', '关系', '关心', '朋友', '睡觉', '水饺', '眼镜', '眼睛', '账号', '帐号',
+    '包子', '抱子', '健身房', '健身防', '熬夜', '傲夜', '停车场', '停车厂', '寒暄', '寒喧',
+    '一如既往', '一如继往', '奶茶', '快递', '快弟', '外卖', '追剧', '弹幕',
+  ]) {
     assert.ok(set.has(w), `missing expanded lexicon entry ${w}`);
+  }
+  // Single-character table is deduplicated and extended past the original set.
+  const chars = Array.from(lex.chars);
+  assert.ok(chars.length >= 1490, `char table should be expanded, got ${chars.length}`);
+  assert.equal(new Set(chars).size, chars.length, 'char table must not contain duplicates');
+});
+
+test('expanded lexicon keeps correct words ahead of confusables in candidate order', () => {
+  const probe: Array<[string, string, string]> = [
+    ['baozi', '包子', '抱子'],
+    ['jianshenfang', '健身房', '健身防'],
+    ['aoye', '熬夜', '傲夜'],
+    ['tingchechang', '停车场', '停车厂'],
+    ['hanxuan', '寒暄', '寒喧'],
+    ['yirujiwang', '一如既往', '一如继往'],
+  ];
+  for (const [key, good, bad] of probe) {
+    const words = candidatesForPinyinKey(key).map((c) => c.word);
+    assert.ok(words.includes(good), `${good} missing from candidate list for ${key}`);
+    assert.ok(words.includes(bad), `${bad} missing from candidate list for ${key}`);
+    assert.ok(
+      words.indexOf(good) < words.indexOf(bad),
+      `${good} should rank ahead of confusable ${bad} for ${key}: ${words.slice(0, 6).join(',')}`,
+    );
   }
 });
 

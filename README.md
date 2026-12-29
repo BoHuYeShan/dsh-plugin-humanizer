@@ -27,7 +27,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 .
 ├─ config.json                 # 运行时配置（内联进前端 bundle；CLI 也直接可用）
 ├─ data/
-│  ├─ lexicon.json             # 词库：575 个常用词/干扰词 + 1212 个常用字（运行时 pinyin-pro 算拼音）
+│  ├─ lexicon.json             # 词库：1062 个常用词/干扰词 + 1492 个常用字（运行时 pinyin-pro 算拼音）
 │  └─ habits.json              # 默认习惯字偏置表（因为→应位、中心→中兴…）
 ├─ docs/
 │  └─ dsh-plugin-protocol.md   # 实测 dsh 0.2.2-rc.1 插件 / 前端协议摘录
@@ -56,7 +56,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ├─ tests/
 │  ├─ humanizer.test.ts        # 核心行为 15 项
 │  ├─ plugin.test.ts           # 宿主契约 5 项
-│  └─ display.test.ts          # 偏好/词库/前端 bundle 12 项
+│  └─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 13 项
 ├─ package.json
 └─ tsconfig.json
 ```
@@ -68,7 +68,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ```bash
 npm install
 npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
-npm test           # gen-data -> tsx --test tests/*.test.ts（32 项）
+npm test           # gen-data -> tsx --test tests/*.test.ts（33 项）
 ```
 
 `npm run build` 会：
@@ -149,7 +149,14 @@ node lib/cli.js --text "因为中心真正重要。" --config examples/preferenc
 
 ## 词库扩充
 
-`data/lexicon.json` 现有 **575 个词**（原 249）+ **1212 个常用字**，新增内容包括日常/角色扮演词汇与刻意加入的同音/近音干扰项（如 朋友/盆友、视频/视屏、关系/关心、眼睛/眼镜、睡觉/水饺、账号/帐号、零食/零时、童话/通话、放松/放送…）。候选按频率排序，目标词通常排第一，干扰项排其后，因此候选误点、前后鼻音等统计更接近真实输入法。
+`data/lexicon.json` 现有 **1062 个词**（首轮 249 → 575 → 1062）+ **1492 个常用字**，新增内容包括：
+
+- 日常/角色扮演词汇：想念、撒娇、外卖、奶茶、耳机、加班、健身房、失眠、彩虹、围巾、追剧、弹幕、演唱会等；
+- 成语与易混词目标：一如既往、谈笑风生、迫不及待、兴高采烈、权力/权利、化妆/化装、截至/截止、启示/启事、松弛/松驰、寒暄/寒喧等；
+- 刻意加入的同音/近音/形近干扰项：朋友/盆友、视频/视屏、包子/抱子、薯片/数片、健身房/健身防、熬夜/傲夜、快递/快弟、屏幕/平幕、键盘/建盘、停车场/停车厂、火车站/火车战等。
+- 补充 281 个生活类常用单字（食物、身体、动物、动作、语气词），只追加在字表末尾，不影响原有单字候选顺序。
+
+候选按频率排序，目标词通常排第一，干扰项排其后，因此候选误点、前后鼻音等统计更接近真实输入法。所有扩充都写在 `scripts/expand-lexicon.mjs`（幂等），改后执行 `node scripts/expand-lexicon.mjs && npm run build` 即可同步词库、生成数据并重打前端 bundle。
 
 ```bash
 node scripts/expand-lexicon.mjs   # 幂等合并新增词表（改脚本里的 additions 即可继续加词）
@@ -199,7 +206,7 @@ npm test
 # fail 0
 ```
 
-覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
+覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
 
 另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view` 等新字段。
 
@@ -208,6 +215,6 @@ npm test
 - **有意不提供 `edit_events`（回退修正）**：展示层只做确定性替换；`self_correction_prob` 在前瞻阶段拦截错误，不输出再撤回。
 - **遮蔽整个 `assistant-step` 节点渲染器**：dsh 的 slot 机制只允许同 key 低优先级替换、不允许“包装”，且子插槽只能由官方条目声明。因此替换后的消息不再渲染图片附件块、文件提及链接菜单与选区手势交互；推理块以简易 `<details>` 呈现。文本正文、流式输出、分组（`groupPart`）与错误注入均正常。
 - **前端配置为构建期内联**：dsh 客户端插件加载器不向客户端条目传入宿主行配置，所以改配置后需重新构建前端 bundle（宿主 schema 仍保留全部字段，CLI 与 schema 校验使用同一份 JSON）。
-- 词库 575 词 + 1212 字，生僻词、专业术语、人名地名仍建议放进 `protected_words` 或补充进词库脚本。
+- 词库 1062 词 + 1492 字，生僻词、专业术语、人名地名仍建议放进 `protected_words` 或补充进 `scripts/expand-lexicon.mjs`。
 - 仅处展示层：如果用户复制的是渲染后的文字，复制到的是转化文；需要原文时切到 `原文` 或从会话记录/导出日志取（会话记录始终是原文）。
 - 之前的 Python 版本尝试与本插件无关；当前实现不依赖 pypinyin，若环境里残留可执行 `pip uninstall pypinyin` 清理。
