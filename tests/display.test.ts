@@ -43,12 +43,14 @@ test('generated data stays in sync with data/*.json', () => {
   assert.deepEqual(LEXICON_DATA.words, lex.words);
   assert.equal(LEXICON_DATA.chars, lex.chars);
   assert.deepEqual(DEFAULT_HABITS, habits);
-  assert.ok(lex.words.length >= 1000, `lexicon should be expanded, got ${lex.words.length} words`);
+  assert.ok(lex.words.length >= 1300, `lexicon should be expanded, got ${lex.words.length} words`);
   const set = new Set(lex.words.map(([w]: [string, number]) => w));
   for (const w of [
     '盆友', '视频', '视屏', '关系', '关心', '朋友', '睡觉', '水饺', '眼镜', '眼睛', '账号', '帐号',
     '包子', '抱子', '健身房', '健身防', '熬夜', '傲夜', '停车场', '停车厂', '寒暄', '寒喧',
     '一如既往', '一如继往', '奶茶', '快递', '快弟', '外卖', '追剧', '弹幕',
+    '跟随', '更随', '信服', '幸福', '按部就班', '按步就班', '再接再厉', '再接再励',
+    '女客', '旅客', '资源', '支援', '私人', '诗人', '临时', '零时',
   ]) {
     assert.ok(set.has(w), `missing expanded lexicon entry ${w}`);
   }
@@ -66,6 +68,10 @@ test('expanded lexicon keeps correct words ahead of confusables in candidate ord
     ['tingchechang', '停车场', '停车厂'],
     ['hanxuan', '寒暄', '寒喧'],
     ['yirujiwang', '一如既往', '一如继往'],
+    ['anbujiuban', '按部就班', '按步就班'],
+    ['zaijiezaili', '再接再厉', '再接再励'],
+    ['bianlun', '辩论', '辨论'],
+    ['anzhuang', '安装', '按装'],
   ];
   for (const [key, good, bad] of probe) {
     const words = candidatesForPinyinKey(key).map((c) => c.word);
