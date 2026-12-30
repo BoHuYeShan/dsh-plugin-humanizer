@@ -151,3 +151,4 @@ node lib/cli.js --text "因为中心真正重要，我们一起去公园散步�
 - `src/planner.ts` / `src/streamer.ts` / `src/ime.ts` / `src/handslip.ts` — 核心引擎（规划器、流式器、词库与候选模型、手误层）；目录全貌见 `README.md`
 - `docs/dsh-plugin-protocol.md` — 实测 dsh 0.2.2-rc.1 插件 / 前端协议摘录
 - `README.md` — 人类可读完整文档（功能、配置、词库、限制）
+- `ROADMAP.md` — 后续路线图（让回复更像真人的功能规划）

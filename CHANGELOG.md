@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Added
+
+- `ROADMAP.md`：独立路线图文档（v0.4 像人打字、v0.5 像人说话、v0.6 角色与语境、v0.7 更像真实输入法、v0.8 好玩与好用、v0.9 工程与生态，含原则与明确不做的事）；README 路线图章节改为速览并链接到它；`package.json` 的 `files` 加入 `ROADMAP.md`。
+
 ### Changed
 
 - README 重写：新增「为什么叫 humanizer」（tokenizer 负责切词、humanizer 负责把 token 装回人样）与「路线图」（打字节奏、口语层、角色打字指纹、语境调节、设置面板、谐音梗 2.0 等）；「复制给 Agent」的 prompt 改成一段口语化的话。
