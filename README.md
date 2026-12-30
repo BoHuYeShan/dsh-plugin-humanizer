@@ -14,6 +14,56 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 
 ---
 
+## 一键安装 / 交给 Agent 部署
+
+### 复制给 Agent（推荐）
+
+把下面这段复制给你的 AI Agent（WorkBuddy / Claude Code / 任意能执行命令的 Agent）：
+
+```text
+请阅读 F:/CODE/cuobiezi/AGENTS.md（dsh-plugin-humanizer 的 Agent 部署指南），按其中流程把插件部署到我的 DeepSeek Harness：
+1) 先检查 node / dsh 环境和可用 profile，判断是否已经装过；
+2) 用提问工具问我「每 100 字错字概率」和「是否启用谐音判断（homophone_pun）」，等我回答；
+3) 按我的回答运行 scripts/install.mjs 完成配置、构建、写入 profile 并校验；
+4) 按 AGENTS.md 的汇报模板告诉我结果、生效方式和回滚命令。
+```
+
+Agent 读取的指南就是根目录的 [`AGENTS.md`](./AGENTS.md)：包含环境检查、必须向用户确认的两个问题（错字概率、谐音判断）、一键部署命令、验证步骤、汇报模板、字段速查、回滚与排障。
+
+### 自己一条命令
+
+```bash
+cd F:/CODE/cuobiezi
+npm install
+node scripts/install.mjs --profile web --rate 2.5 --puns on
+```
+
+脚本会：更新 `config.json` → 重新构建（配置内联进 `lib/client.js`）→ 往 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 写入带注释标记的受管块（幂等，保留其它插件）→ 用 `dsh --profile <profile> --dump-config` 校验。完成后重启 `dsh web` 并刷新页面即可。
+
+交互模式（终端里依次询问错字概率、谐音判断、谐音占比）：
+
+```bash
+node scripts/install.mjs --profile web --interactive
+```
+
+常用参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--profile <name>` | 目标 dsh profile，默认 `web` |
+| `--rate <n>` | 每 100 字错字概率 `error_rate_per_100_chars`（0 关闭 / 1.2 轻度 / 2.5 标准 / 5 明显） |
+| `--puns on\|off` | 是否启用谐音判断 `homophone_pun`（关闭时同时把 `homophone_prob` 置 0） |
+| `--homophone-prob <0~1>` | 谐音/近音类错误占比，默认 `0.18` |
+| `--idiom-prob <0~1>` | 完整成语出现时的错字门槛，默认 `0.35` |
+| `--view surface\|original` | 浏览器默认视图（转化文 / 原文） |
+| `--seed <n>` | 随机种子，默认 `42` |
+| `--dry-run` / `--json` | 只预览不落盘 / 输出机器可读汇总 |
+| `--uninstall` | 从 profile 移除受管块（回滚） |
+
+> 也可以手动挂载：`dsh --profile my-profile --patch ./examples/humanizer.patch.yml`（见下方「在 dsh 中启用」）。
+
+---
+
 ## 两个目标
 
 | 目标 | 做法 | 入口 |
@@ -25,6 +75,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 
 ```
 .
+├─ AGENTS.md                   # 给 AI Agent 的部署/配置指南（提问清单、一键命令、验证与汇报模板）
 ├─ config.json                 # 运行时配置（内联进前端 bundle；CLI 也直接可用）
 ├─ data/
 │  ├─ lexicon.json             # 词库：1314 个常用词/干扰词 + 1492 个常用字（运行时 pinyin-pro 算拼音）
@@ -38,6 +89,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 │  ├─ idiom-config.json        # 只启用成语语境触发的演示配置
 │  └─ demo-config.json         # 旧的演示配置（兼容保留）
 ├─ scripts/
+│  ├─ install.mjs              # 一键部署：改配置 + 构建 + 写入 dsh profile + 校验（--interactive 问答概率/谐音）
 │  ├─ gen-data.mjs             # data/*.json + config.json -> src/generated/data.ts（浏览器安全）
 │  ├─ expand-lexicon.mjs       # 幂等扩充词库（可重复运行）
 │  └─ build-client.mjs         # esbuild 打包 lib/client.js（__ModuleLoader__ 格式）
@@ -59,7 +111,8 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 │  ├─ humanizer.test.ts        # 核心行为 15 项
 │  ├─ plugin.test.ts           # 宿主契约 5 项
 │  ├─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 13 项
-│  └─ idiom.test.ts            # 成语语境触发 7 项
+│  ├─ idiom.test.ts            # 成语语境触发 7 项
+│  └─ install.test.ts          # 一键部署脚本（幂等/参数/交互/卸载/dry-run）与 AGENTS.md 文档检查
 ├─ package.json
 └─ tsconfig.json
 ```
@@ -71,7 +124,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ```bash
 npm install
 npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
-npm test           # gen-data -> tsx --test tests/*.test.ts（40 项）
+npm test           # gen-data -> tsx --test tests/*.test.ts（49 项）
 ```
 
 `npm run build` 会：
@@ -84,10 +137,13 @@ npm test           # gen-data -> tsx --test tests/*.test.ts（40 项）
 
 ## 在 dsh 中启用
 
+推荐用 `scripts/install.mjs`（见上文「一键安装」），它会自动改配置、重建并写入 profile 的 `cordis.patch.yml`。手动方式：
+
 ```bash
-# 1) 以本地包挂载（示例 patch 已指向本仓库宿主入口）
+# 1) 临时挂载（不改 profile 文件；示例 patch 指向本仓库宿主入口）
 dsh --profile my-profile --patch ./examples/humanizer.patch.yml
-# 2) 或安装进 profile 后再在 profile 的 cordis.patch.yml 里引用包名 dsh-plugin-humanizer
+# 2) 或安装进 profile 后在 profile 的 cordis.patch.yml 里引用包名 dsh-plugin-humanizer
+# 3) 回滚一键部署：node scripts/install.mjs --profile <name> --uninstall
 ```
 
 - **宿主半侧**只提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**，模型输出与会话日志原样保存。
@@ -225,12 +281,12 @@ surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直�
 
 ```
 npm test
-# tests 40
-# pass 40
+# tests 49
+# pass 49
 # fail 0
 ```
 
-覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**成语语境触发（完整成语替换与 manifest、不完整/近似不触发、句中多成语、概率与自纠门控、保护词与行内代码、流式等待与分块一致、命中率）**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
+覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**成语语境触发（完整成语替换与 manifest、不完整/近似不触发、句中多成语、概率与自纠门控、保护词与行内代码、流式等待与分块一致、命中率）**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**、**一键部署脚本 `scripts/install.mjs`（配置更新、受管块写入、幂等去重、保留其它插件条目、卸载还原 `[]`、dry-run 不落盘、交互问答概率/谐音、缺 profile 报错）与 `AGENTS.md`/README 文档检查**。
 
 另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view` 等新字段。
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-humanizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DSH plugin: frontend display-layer probabilistic typo humanizer for role-play (view-only, session history and KV cache stay clean) plus a homophone-pun comprehension aid.",
   "type": "module",
   "license": "MIT",
@@ -29,9 +29,11 @@
     "lib",
     "data",
     "config.json",
-    "README.md"
+    "README.md",
+    "AGENTS.md"
   ],
   "scripts": {
+    "install:dsh": "node scripts/install.mjs",
     "gen": "node scripts/gen-data.mjs",
     "expand": "node scripts/expand-lexicon.mjs",
     "build:client": "node scripts/build-client.mjs",
