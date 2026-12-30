@@ -248,5 +248,7 @@ export const RUNTIME_CONFIG: Record<string, unknown> = {
       ]
     }
   ],
-  "puns_enabled": true
+  "puns_enabled": true,
+  "mode": "display",
+  "native_prompt": ""
 };

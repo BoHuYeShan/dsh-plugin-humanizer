@@ -27,6 +27,8 @@
  *   --homophone-prob <n>    share of error sites that become homophone / near-homophone errors (0..1)
  *   --idiom-prob <n>        gate for context-triggered idiom typos (0..1)
  *   --view surface|original default browser view
+ *   --mode display|native   humanization mode: display-layer replacement (default, history stays clean)
+ *                           or native model prompt/tool mode (typos written by the model itself)
  *   --seed <n>              deterministic seed
  *   --config <path>         config JSON to edit (default: <repo>/config.json)
  *   --dsh-home <path>       DSH_HOME (default: $DSH_HOME or ~/.dsh)
@@ -76,6 +78,7 @@ function parseArgs(argv) {
     '--homophone-prob',
     '--idiom-prob',
     '--view',
+    '--mode',
     '--seed',
     '--config',
     '--dsh-home',
@@ -118,6 +121,12 @@ function parseProb(value, flag) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0 || n > 1) throw new Error(`${flag} must be within [0, 1], got "${value}"`);
   return n;
+}
+
+function parseMode(value) {
+  const v = String(value).toLowerCase();
+  if (v === 'display' || v === 'native') return v;
+  throw new Error(`--mode must be display or native, got "${value}"`);
 }
 
 function run(command, args, opts = {}) {
@@ -187,16 +196,22 @@ async function askInteractive(current, out = process.stdout) {
       '谐音/近音类错误占错误点的比例 homophone_prob（0~1，仅启用谐音判断时生效）',
       String(current.homophone_prob),
     );
+    const modeRaw = await ask(
+      '运行模式 mode：display = 展示层事后替换（不写历史，默认）；native = 模型按提示词自己写（会写进会话历史）',
+      current.mode === 'native' ? 'native' : 'display',
+    );
     const rate = parseRate(rateRaw === '' ? current.error_rate_per_100_chars : rateRaw, 'error_rate_per_100_chars');
     const puns = punsRaw === '' ? Boolean(current.puns_enabled) : parseBool(punsRaw);
     const homophone = parseProb(
       homophoneRaw === '' ? current.homophone_prob : homophoneRaw,
       'homophone_prob',
     );
+    const mode = modeRaw === '' ? (current.mode === 'native' ? 'native' : 'display') : parseMode(modeRaw);
     return {
       error_rate_per_100_chars: rate,
       puns_enabled: puns,
       homophone_prob: puns ? homophone : 0,
+      mode,
     };
   } finally {
     if (rl) rl.close();
@@ -221,6 +236,7 @@ function renderBlock(entryName, cfg) {
     `        puns_enabled: ${cfg.puns_enabled !== false ? 'true' : 'false'}`,
     `        homophone_prob: ${Number(cfg.homophone_prob ?? 0.18)}`,
     `        idiom_typo_prob: ${Number(cfg.idiom_typo_prob ?? 0.35)}`,
+    `        mode: ${yamlString(cfg.mode === 'native' ? 'native' : 'display')}`,
     BLOCK_END,
   ];
   return `${lines.join('\n')}\n`;
@@ -311,6 +327,7 @@ function main() {
     puns_enabled: current.puns_enabled !== false,
     homophone_prob: current.homophone_prob ?? 0.18,
     idiom_typo_prob: current.idiom_typo_prob ?? 0.35,
+    mode: current.mode === 'native' ? 'native' : 'display',
   };
 
   let updated = { ...current };
@@ -338,6 +355,9 @@ function main() {
     if (args.view !== undefined) {
       if (!['surface', 'original'].includes(args.view)) throw new Error('--view must be surface or original');
       applyField('default_view', args.view);
+    }
+    if (args.mode !== undefined) {
+      applyField('mode', parseMode(args.mode));
     }
     if (args.seed !== undefined) {
       const seed = Number(args.seed);
@@ -390,6 +410,7 @@ function main() {
           error_rate_per_100_chars: updated.error_rate_per_100_chars ?? 2.5,
           puns_enabled: updated.puns_enabled !== false,
           homophone_prob: updated.homophone_prob ?? 0.18,
+          mode: updated.mode === 'native' ? 'native' : 'display',
         },
         args.json ? process.stderr : process.stdout,
       );
@@ -405,6 +426,7 @@ function main() {
       puns_enabled: updated.puns_enabled !== false,
       homophone_prob: updated.homophone_prob ?? 0.18,
       idiom_typo_prob: updated.idiom_typo_prob ?? 0.35,
+      mode: updated.mode === 'native' ? 'native' : 'display',
     };
     summary.config = managed;
     summary.configChanged = changedConfig;
@@ -502,6 +524,9 @@ function main() {
       log('完成。下一步：');
       log(`  1) 启动/重启 dsh：dsh ${profile === 'web' ? 'web' : `--profile ${profile}`}`);
       log('  2) 打开 dsh Web 界面，每条助手回复顶部会出现「转化文 | 原文」切换条。');
+      if (managed.mode === 'native') {
+        log('     （native 模式：模型会按系统提示词自己写错字，展示层不再二次替换；错字会写进会话历史）');
+      }
       log(`  3) 回滚：node scripts/install.mjs --profile ${profile} --uninstall`);
     }
   }

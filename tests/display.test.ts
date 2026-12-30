@@ -178,6 +178,25 @@ test('default_view resolves between surface and original', () => {
   assert.equal(resolveConfig({ default_view: 'bogus' as any }).default_view, 'surface');
 });
 
+test('mode resolves between display (default) and native; native_prompt is trimmed', () => {
+  assert.equal(resolveConfig({}).mode, 'display');
+  assert.equal(resolveConfig({ mode: 'native' }).mode, 'native');
+  assert.equal(resolveConfig({ mode: 'bogus' as any }).mode, 'display');
+  assert.equal(resolveConfig({ native_prompt: '  爱用省略号  ' }).native_prompt, '爱用省略号');
+  assert.equal(resolveConfig({}).native_prompt, '');
+});
+
+test('native mode makes the display layer step aside (no double typos)', () => {
+  const cfg = only({
+    mode: 'native',
+    replacement_preferences: [{ target: '因为', surface: '应位', prob: 1 }],
+  });
+  const out = humanizeForDisplay('因为中心真正重要。', cfg, 'msg-1');
+  assert.equal(out.surface, '因为中心真正重要。');
+  assert.equal(out.original, '因为中心真正重要。');
+  assert.equal(out.errors.length, 0);
+});
+
 test('humanizeForDisplay keeps the original untouched alongside the surface copy', () => {
   const cfg = only({ replacement_preferences: [{ target: '因为', surface: '应位', prob: 1 }] });
   const out = humanizeForDisplay('因为中心真正重要。', cfg, 'msg-1');

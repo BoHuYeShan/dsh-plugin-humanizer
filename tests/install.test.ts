@@ -188,19 +188,35 @@ test('dry-run reports changes without writing config or patch', () => {
 
 test('interactive mode asks for error probability and homophone judgement', () => {
   withSandbox((sandbox) => {
-    const res = runInstaller(sandbox, ['--interactive'], '4.5\ny\n0.25\n');
+    const res = runInstaller(sandbox, ['--interactive'], '4.5\ny\n0.25\nnative\n');
     assert.equal(res.status, 0, res.stderr);
     const summary = JSON.parse(res.stdout.trim());
     assert.equal(summary.config.error_rate_per_100_chars, 4.5);
     assert.equal(summary.config.puns_enabled, true);
     assert.equal(summary.config.homophone_prob, 0.25);
+    assert.equal(summary.config.mode, 'native');
     const cfg = JSON.parse(readFileSync(sandbox.configPath, 'utf8'));
     assert.equal(cfg.error_rate_per_100_chars, 4.5);
     assert.equal(cfg.puns_enabled, true);
     assert.equal(cfg.homophone_prob, 0.25);
+    assert.equal(cfg.mode, 'native');
     // Progress / prompts must not pollute stdout in --json mode.
     assert.match(res.stderr, /错字概率/);
     assert.match(res.stderr, /谐音判断/);
+  });
+});
+
+test('installer --mode native writes mode into config and the managed patch block', () => {
+  withSandbox((sandbox) => {
+    const summary = installJson(sandbox, ['--rate', '2.5', '--puns', 'on', '--mode', 'native']);
+    assert.equal(summary.config.mode, 'native');
+    assert.equal(JSON.parse(readFileSync(sandbox.configPath, 'utf8')).mode, 'native');
+    const patch = readFileSync(sandbox.patchFile, 'utf8');
+    assert.match(patch, /mode: 'native'/);
+
+    const bad = runInstaller(sandbox, ['--mode', 'bogus']);
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /--mode must be display or native/);
   });
 });
 

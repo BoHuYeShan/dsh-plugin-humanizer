@@ -171,6 +171,9 @@ export function HumanizedAssistantNode(props: any): React.ReactElement | null {
 
 /** Cordis client plugin entry: shadow the assistant node renderer. */
 export function apply(ctx: any): void {
+  // Native mode: the model writes the slips itself, so the display layer stays
+  // out of the way (no second round of typos, official renderer stays in use).
+  if (cfg.mode === 'native') return;
   if (!cfg.enabled || cfg.error_rate_per_100_chars <= 0) return;
   if (!ctx || !ctx.slots) return;
   // Priority -100 shadows the official `assistant-step` entry (default 0).

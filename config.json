@@ -26,5 +26,7 @@
     { "target": "已经", "surface": "以经", "prob": 0.5, "types": ["homophone", "habit"] },
     { "target": "在", "surface": "再", "prob": 0.2, "types": ["zai_zai"] }
   ],
-  "puns_enabled": true
+  "puns_enabled": true,
+  "mode": "display",
+  "native_prompt": ""
 }

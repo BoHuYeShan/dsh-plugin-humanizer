@@ -2,7 +2,7 @@
 
 本文件面向执行部署的 AI Agent。人类用户也可以照着命令直接复制运行。
 
-**一句话**：这是一个 DeepSeek Harness（`dsh`）插件——在**浏览器展示层**给助手回复注入概率化错别字（更像真人打字），并附赠只读的**谐音梗判断**工具。它**不碰模型、不碰提示词、不碰会话记录、不碰 `llm/stream`**，因此不会污染 KV Cache 前缀。
+**一句话**：这是一个 DeepSeek Harness（`dsh`）插件——在**浏览器展示层**给助手回复注入概率化错别字（更像真人打字），并附赠只读的**谐音梗判断**工具；还提供可选的 **native 模式**，让模型自己读系统提示词、调用 `humanize_plan` 工具来写带手滑的回复（会写进会话历史）。display 模式**不碰模型、不碰提示词、不碰会话记录、不碰 `llm/stream`**，因此不会污染 KV Cache 前缀。
 
 ---
 
@@ -53,7 +53,8 @@ test -f lib/index.js && test -f lib/client.js && echo built || echo need-build
 > 2）**谐音判断**：是否启用 `homophone_pun` 谐音梗辅助（同音/近音梗候选 + 解释）？
 >    - 开启（默认）：谐音类错误占错误点比例默认 0.18，可另给 0~1 的自定义值
 >    - 关闭：不注册该工具，且 `homophone_prob = 0`
-> （可选）3）默认显示「转化文」还是「原文」？默认 `转化文`。
+> （可选）3）**运行模式** `mode`：默认 `display`（展示层事后替换，不写历史、可切原文）；`native`（模型按系统提示词自己写，会写进会话历史并改变 KV Cache）——用户没提就保持 `display`。
+> （可选）4）默认显示「转化文」还是「原文」？默认 `转化文`（仅 display 模式有效）。
 
 如果用户没有明确回答其中某项，用默认值并**在汇报里写明用了默认值**。
 
@@ -64,6 +65,7 @@ test -f lib/index.js && test -f lib/client.js && echo built || echo need-build
 ```bash
 cd <REPO>
 node scripts/install.mjs --profile <profile> --rate <错字概率> --puns <on|off>
+# 想开启模型原生模式（会写进会话历史）：     --mode native
 # 谐音占比不是默认 0.18 时追加：            --homophone-prob <0~1>
 # 想默认显示原文：                          --view original
 # 想改成语错误门槛（默认 0.35）：            --idiom-prob <0~1>
@@ -75,6 +77,7 @@ node scripts/install.mjs --profile <profile> --rate <错字概率> --puns <on|of
 ```bash
 node scripts/install.mjs --profile web --rate 2.5 --puns on
 node scripts/install.mjs --profile web --rate 1.2 --puns off
+node scripts/install.mjs --profile web --rate 2.5 --puns on --mode native   # 模型自己写错字
 node scripts/install.mjs --profile web --interactive      # 终端里交互问答这两项
 ```
 
@@ -101,7 +104,7 @@ node lib/cli.js --text "因为中心真正重要，我们一起去公园散步�
 
 通过标准：第 1 步输出含 `humanizer` 且 `error_rate_per_100_chars`、`puns_enabled` 与用户选择一致；第 2 步字段存在；第 4 步能输出原文/转化文。
 
-最后告诉用户：**启动 `dsh web`（或 `dsh --profile <profile>`）→ 刷新浏览器页面**，每条助手回复顶部会出现 `转化文 | 原文` 切换条。
+最后告诉用户：**启动 `dsh web`（或 `dsh --profile <profile>`）→ 刷新浏览器页面**。display 模式下每条助手回复顶部会出现 `转化文 | 原文` 切换条；native 模式下没有切换条，界面就是模型按提示词自己写的带错字原文（系统提示词 section `humanizer:native-persona` 与 `humanize_plan` 工具已注册）。
 
 ## 6. 向用户汇报（模板）
 
@@ -109,9 +112,10 @@ node lib/cli.js --text "因为中心真正重要，我们一起去公园散步�
 - 错字概率：`error_rate_per_100_chars = <值>`（每 100 字约 <值> 处；0 为关闭）
 - 谐音判断：`puns_enabled = <true|false>`，`homophone_prob = <值>`；工具 `homophone_pun` 已注册 / 未注册
 - 默认视图：`转化文` / `原文`
-- 校验结果：`dsh --dump-config` 已包含 humanizer ✅；`npm test` 结果
+- 运行模式：`mode = display`（展示层替换，不写历史）/ `native`（模型按提示词自己写，写进会话历史、改变 KV Cache）
+- 校验结果：`dsh --dump-config` 已包含 humanizer 且 `mode` 与选择一致 ✅；`npm test` 结果
 - 生效方式：需要重启 `dsh` 并刷新 Web 页面；若已在运行且只改了配置，`install.mjs` 已自动重建 bundle
-- 限制：替换的是整个助手消息渲染器（`assistant-step`），因此图片附件块、文件提及菜单、选区手势不会显示；会话历史与模型上下文始终是原文
+- 限制：display 模式替换的是整个助手消息渲染器（`assistant-step`），因此图片附件块、文件提及菜单、选区手势不会显示；native 模式不替换渲染器、没有「转化文 / 原文」切换条，界面显示的就是模型原文（含模型自己写的错字）；会话历史与模型上下文在 display 模式下始终是原文
 - 回滚命令：`node scripts/install.mjs --profile <profile> --uninstall`（还原 patch；`config.json` 可手动还原）
 
 ## 7. 配置字段速查（`config.json` = 宿主 schema = 前端内联配置）
@@ -125,6 +129,8 @@ node lib/cli.js --text "因为中心真正重要，我们一起去公园散步�
 | `homophone_prob` | 错误点里走同音/近音策略的比例（0~1） | `0.18` |
 | `idiom_typo_prob` | 完整成语出现时注入成语错字的概率门槛 | `0.35` |
 | `default_view` | 浏览器默认视图：`surface`（转化文）/ `original`（原文） | `surface` |
+| `mode` | `display`：展示层事后替换；`native`：模型按系统提示词 + `humanize_plan` 工具自己写（写入会话历史） | `display` |
+| `native_prompt` | native 模式追加的自定义人设提示词 | `""` |
 | `replacement_preferences` | 指定 `target → surface` 的偏好与概率 `prob`（0~1） | `[]` |
 | `protected_words` | 永不修改的词（人名、术语等） | `[]` |
 | `self_correction_prob` | 前瞻阶段“自我纠正”而放弃注入的概率 | `0.05` |
@@ -146,7 +152,8 @@ node lib/cli.js --text "因为中心真正重要，我们一起去公园散步�
 ## 9. 关键入口
 
 - `scripts/install.mjs` — 配置 + 构建 + 写入 profile + 校验（本指南的主入口）
-- `src/index.ts` — 宿主半侧：`name` / `inject` / `Config` / `apply`（只注册谐音工具，**不监听 `llm/stream`**）
+- `src/index.ts` — 宿主半侧：`name` / `inject` / `Config` / `apply`（谐音工具；native 模式注册系统提示词 section `humanizer:native-persona` 与 `humanize_plan` 工具，**不监听 `llm/stream`**）
+- `src/native.ts` — native 模式提示词构造
 - `src/client/index.tsx` → `lib/client.js` — 浏览器展示层：拦截 `conversation.chat.node` 的 `assistant-step` 渲染器并加 `转化文 | 原文` 切换
 - `src/planner.ts` / `src/streamer.ts` / `src/ime.ts` / `src/handslip.ts` — 核心引擎（规划器、流式器、词库与候选模型、手误层）；目录全貌见 `README.md`
 - `docs/dsh-plugin-protocol.md` — 实测 dsh 0.2.2-rc.1 插件 / 前端协议摘录

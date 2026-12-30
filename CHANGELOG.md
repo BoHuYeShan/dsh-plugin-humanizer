@@ -6,7 +6,10 @@
 
 ### Added
 
-- `ROADMAP.md`：独立路线图文档；按新优先级重排为 v0.4 输入法化 UI（气泡/纠正/复制原文/输入侧镜像）、v0.5 外部设置面板、v0.6 谐音梗 + 梗指南/梗百科、v0.7 导入导出配置、v0.8 模型原生「主观演绎」（提示词人设 + 工具调用 + native/display 混合，探索）、v0.9 像人说话/角色语境、v1.0 工程与生态；开头说明展示层「事后替换」与模型原生「主观演绎」两条路线的取舍。README 路线图章节改为对应速览；`package.json` 的 `files` 加入 `ROADMAP.md`。
+- **native 模式（模型原生「主观演绎」，v0.8 第一版）**：`mode: "native"` 时宿主不再只做展示层——通过 `ctx.systemPrompt.section` 注册系统提示词 section `humanizer:native-persona`（order 300，`interpolate: false`），按当前配置生成错字率、手滑类型、口语感、成语门槛、保护词与工具指引，`native_prompt` 可追加自定义人设；注册 `humanize_plan` 工具（草稿 → 确定性带手滑参考版本 + manifest，模型自行取舍）；native 模式下浏览器展示层自动让位（不替换渲染器、不二次注入）。`inject` 变为 `['tools', 'systemPrompt']`。
+- 配置新增 `mode`（`display` 默认 / `native`）与 `native_prompt`；`scripts/install.mjs` 新增 `--mode display|native`，交互向导与受管 patch 块同步写入 `mode`；`AGENTS.md` 提问清单、字段表、汇报模板同步。
+- 新增 `src/native.ts`；测试 49 → 54 项（native 提示词 section、`humanize_plan` 输出与确定性、puns 关闭时只注册 planner、rate=0 不改文本、mode 解析、native 让位）。
+- `ROADMAP.md`：独立路线图文档；按新优先级重排为 v0.4 输入法化 UI（气泡/纠正/复制原文/输入侧镜像）、v0.5 外部设置面板、v0.6 谐音梗 + 梗指南/梗百科、v0.7 导入导出配置、v0.8 模型原生「主观演绎」（已落地提示词人设 + `humanize_plan`，混合模式与对比评测待做）、v0.9 像人说话/角色语境、v1.0 工程与生态；开头说明展示层「事后替换」与模型原生「主观演绎」两条路线的取舍。README 路线图章节改为对应速览；`package.json` 的 `files` 加入 `ROADMAP.md`。
 
 ### Changed
 

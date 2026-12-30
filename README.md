@@ -1,6 +1,8 @@
 # dsh-plugin-humanizer
 
 > 给 DeepSeek Harness（`dsh`）的回复加一点「人味儿」的插件：模型照常说它的话，你看到的却是像人打出来的字——偶尔打错、偶尔同音字点歪、偶尔把成语写成同音别字。再附赠一个只读的谐音梗工具。
+>
+> 有两种做法：默认的 **display 模式**在浏览器展示层事后替换（不碰历史，可切回原文）；可选开启的 **native 模式**让模型自己读到提示词、调用工具，主观地写出带手滑的回复（会写进会话历史，需显式开启）。
 
 ## 为什么叫 humanizer
 
@@ -11,7 +13,9 @@
 
 一个负责拆，一个负责装回去，刚好凑成一对。中文里也可以叫它「人味儿器」：不生产内容，只负责在你看它的最后一步，把已经生成好的文字稍微「手滑」一下。
 
-所以这个项目从头到尾就守着一句话：**不动模型，只动你眼前看到的那一层。**
+所以默认的 display 模式守着一句话：**不动模型，只动你眼前看到的那一层。** 而 native 模式反过来——直接教模型自己演。
+
+**display 模式（默认）的流程：**
 
 ```
 模型输出（原文）──▶ 浏览器渲染层 humanizer ──▶ 你看到的「转化文」
@@ -20,7 +24,7 @@
       └─ 会话历史 / KV Cache / 下一轮请求：始终是干净原文
 ```
 
-**它不碰模型，也不碰会话记录。** 提示词、模型请求、流式输出、`session` 事件、历史消息全部保持模型原文；错字只存在于浏览器渲染层——通过替换 Chat 的助手消息渲染器，在**界面副本**上做有界、可复现、低概率的表面替换。因此：
+**display 模式不碰模型，也不碰会话记录。** 提示词、模型请求、流式输出、`session` 事件、历史消息全部保持模型原文；错字只存在于浏览器渲染层——通过替换 Chat 的助手消息渲染器，在**界面副本**上做有界、可复现、低概率的表面替换。因此：
 
 - 会话历史与模型上下文仍是干净原文 → **不会破坏上一轮回复的 KV Cache 前缀命中率**；
 - 每条回复上方有 **`转化文` / `原文`** 切换按钮，随时对照、复制或验证原文；
@@ -28,9 +32,31 @@
 
 另外保留 `homophone_pun` 工具：给出同音 / 近音谐音梗候选与解释，用于玩梗或辅助理解，只读不改任何消息。
 
+## 两种模式：display 与 native
+
+| 模式 | 谁在写错字 | 会话历史 / KV Cache | 原文对照 | 适合 |
+| --- | --- | --- | --- | --- |
+| `display`（默认） | 浏览器展示层替换界面副本 | 干净原文，前缀命中率不受影响 | 每条回复顶部 `转化文 / 原文` | 角色扮演、怕污染上下文 |
+| `native`（显式开启） | 模型自己按系统提示词 + 工具写 | 错字会写进会话历史，KV Cache 会变 | 没有展示层替换，看到的就是模型原文 | 想让模型真正「自己说人话」 |
+
+开启 native 模式：
+
+```bash
+node scripts/install.mjs --profile web --mode native --rate 2.5 --puns on
+# 或手动在 config.json 写 "mode": "native" 后 npm run build
+```
+
+native 模式做了三件事：
+
+- **系统提示词人设**：宿主注册 section `humanizer:native-persona`（order 300，`interpolate: false`），按当前配置生成——错字率、常见手滑类型、口语感、成语门槛、保护词、是否可调 `homophone_pun` / `humanize_plan`；`native_prompt` 可追加自定义人设。
+- **`humanize_plan` 工具**：模型可以把草稿交给确定性规划器，拿到带手滑的参考版本 + manifest，再自行取舍后输出。
+- **展示层让位**：native 模式下浏览器端不再替换渲染器、不二次注入，避免双重错字。
+
+> native 模式会真的改动模型输出与会话历史（这是它「不假装」的代价），所以默认关闭；`mode` 仍是 `display` 时行为与之前完全一致。
+
 > 仅用于测试、教学、输入法模拟与错别字检测评测；不得用于伪造证据、诈骗、冒充他人或绕过审核。
 
-**目录**：[为什么叫 humanizer](#为什么叫-humanizer) · [一键安装](#一键安装--交给-agent-部署) · [两个目标](#两个目标) · [目录结构](#目录结构) · [安装与构建](#安装与构建) · [在 dsh 中启用](#在-dsh-中启用) · [前端展示层行为](#前端展示层行为) · [配置](#配置) · [词库扩充](#词库扩充) · [CLI 用法](#cli-用法) · [错误类型覆盖](#错误类型覆盖) · [路线图](#路线图接下来怎么让它更像人) · [测试结果](#测试结果) · [设计约束与限制](#设计约束与限制) · [许可证](#许可证)
+**目录**：[为什么叫 humanizer](#为什么叫-humanizer) · [两种模式](#两种模式display-与-native) · [一键安装](#一键安装--交给-agent-部署) · [两个目标](#两个目标) · [目录结构](#目录结构) · [安装与构建](#安装与构建) · [在 dsh 中启用](#在-dsh-中启用) · [前端展示层行为](#前端展示层行为) · [配置](#配置) · [词库扩充](#词库扩充) · [CLI 用法](#cli-用法) · [错误类型覆盖](#错误类型覆盖) · [路线图](#路线图接下来怎么让它更像人) · [测试结果](#测试结果) · [设计约束与限制](#设计约束与限制) · [许可证](#许可证)
 
 ---
 
@@ -116,8 +142,9 @@ node scripts/install.mjs --profile web --interactive
 │  ├─ expand-lexicon.mjs       # 幂等扩充词库（可重复运行）
 │  └─ build-client.mjs         # esbuild 打包 lib/client.js（__ModuleLoader__ 格式）
 ├─ src/
-│  ├─ index.ts                 # dsh 宿主入口：name / inject / Config / apply（只注册谐音工具，不监听 llm/stream）
-│  ├─ client/index.tsx         # 前端展示层：替换 assistant-step 渲染器 + 原文/转化文切换
+│  ├─ index.ts                 # dsh 宿主入口：name / inject / Config / apply（谐音工具；native 模式注册系统提示词与 humanize_plan，不监听 llm/stream）
+│  ├─ native.ts                # native 模式提示词构造（系统提示词 section 文案）
+│  ├─ client/index.tsx         # 前端展示层：替换 assistant-step 渲染器 + 原文/转化文切换（native 模式自动让位）
 │  ├─ generated/data.ts        # 自动生成：LEXICON_DATA / DEFAULT_HABITS / IDIOM_DATA / RUNTIME_CONFIG
 │  ├─ cli.ts                   # 命令行（--view surface|original|both）
 │  ├─ config.ts                # 配置默认值、校验（含 replacement_preferences / default_view）
@@ -131,8 +158,8 @@ node scripts/install.mjs --profile web --interactive
 │  └─ core/index.ts            # 纯库出口（浏览器安全）
 ├─ tests/
 │  ├─ humanizer.test.ts        # 核心行为 15 项
-│  ├─ plugin.test.ts           # 宿主契约 5 项
-│  ├─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 13 项
+│  ├─ plugin.test.ts           # 宿主契约 7 项（含 native 提示词与 humanize_plan）
+│  ├─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 15 项（含 mode 解析与 native 让位）
 │  ├─ idiom.test.ts            # 成语语境触发 7 项
 │  └─ install.test.ts          # 一键部署脚本（幂等/参数/交互/卸载/dry-run）与 AGENTS.md 文档检查
 ├─ package.json
@@ -146,7 +173,7 @@ node scripts/install.mjs --profile web --interactive
 ```bash
 npm install
 npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
-npm test           # gen-data -> tsx --test tests/*.test.ts（49 项）
+npm test           # gen-data -> tsx --test tests/*.test.ts（54 项）
 ```
 
 `npm run build` 会做三件事：
@@ -168,7 +195,7 @@ dsh --profile my-profile --patch ./examples/humanizer.patch.yml
 # 3) 回滚一键部署：node scripts/install.mjs --profile <name> --uninstall
 ```
 
-- **宿主端**只提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**，模型输出和会话日志原样保存。
+- **宿主端**提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**；`mode: "native"` 时额外注册系统提示词 section `humanizer:native-persona` 与 `humanize_plan` 工具。display 模式下模型输出和会话日志原样保存。
 - **浏览器端**由 dsh 的客户端模块系统按 `package.json` 的 `dsh.client`（`platform: "web"`）自动扫描并加载 `lib/client.js`；它向 `conversation.chat.node` 插槽注册 `key: "assistant-step"`、`priority: -100`，遮蔽官方的助手节点渲染器。
 - 打开 dsh Web GUI 后，每条助手回复顶部会出现 `转化文 | 原文` 小切换条；默认视图由 `config.json` 的 `default_view` 决定（`surface` 或 `original`）。
 
@@ -205,6 +232,8 @@ dsh --profile my-profile --patch ./examples/humanizer.patch.yml
   "habit_boost": 4,
   "use_default_habits": true,
   "default_view": "surface",
+  "mode": "display",
+  "native_prompt": "",
   "protected_words": [],
   "replacement_preferences": [
     { "target": "因为", "surface": "应位", "prob": 0.35, "types": ["habit", "nasal", "candidate_click"] },
@@ -308,7 +337,7 @@ surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直�
 - 🗓 **v0.5 外部设置面板**：Web 设置页里可视化调参、实时预览、预设方案，探索保存即生效。
 - 🗓 **v0.6 谐音梗 + 梗指南 + 梗百科**：`homophone_pun` 升级，新增 `meme_guide` / `meme_wiki` 工具与词条，只读不改原文。
 - 🗓 **v0.7 导入导出配置**：导出/导入 JSON 或分享码、版本迁移、导入前预览 diff。
-- 💡 **v0.8 模型原生「主观演绎」**：提示词人设 + 工具调用（`humanize_plan` 等）+ native/display 混合模式，默认关闭。
+- 🚧 **v0.8 模型原生「主观演绎」**：提示词人设 + `humanize_plan` 工具已实现（`--mode native` 开启）；native/display 混合模式与对比评测待做，默认仍关闭。
 - 🗓 **v0.9 像人说话**：打字节奏、口语层、角色打字指纹、语境调节、方言口音、更像真实输入法的错误。
 - 💡 **v1.0 工程与生态**：更细的渲染接入、独立核心库、评测体系、安全保护、性能与国际化。
 
@@ -318,17 +347,19 @@ surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直�
 
 ```
 npm test
-# tests 49
-# pass 49
+# tests 54
+# pass 54
 # fail 0
 ```
 
-覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**成语语境触发（完整成语替换与 manifest、不完整/近似不触发、句中多成语、概率与自纠门控、保护词与行内代码、流式等待与分块一致、命中率）**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**、**一键部署脚本 `scripts/install.mjs`（配置更新、受管块写入、幂等去重、保留其它插件条目、卸载还原 `[]`、dry-run 不落盘、交互问答概率/谐音、缺 profile 报错）与 `AGENTS.md`/README 文档检查**。
+覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**mode 解析（display/native）与 native 模式下展示层让位**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**成语语境触发（完整成语替换与 manifest、不完整/近似不触发、句中多成语、概率与自纠门控、保护词与行内代码、流式等待与分块一致、命中率）**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**、**一键部署脚本 `scripts/install.mjs`（配置更新、受管块写入、幂等去重、保留其它插件条目、卸载还原 `[]`、dry-run 不落盘、交互问答概率/谐音、缺 profile 报错）与 `AGENTS.md`/README 文档检查**、**native 模式（系统提示词 section 内容、humanize_plan 工具输出与确定性、puns 关闭时只注册 planner、rate=0 不改文本）**。
 
-另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view` 等新字段。
+另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view`、`mode`、`native_prompt` 等字段。
 
 ## 设计约束与限制
 
+- **native 模式会改动模型输出与会话历史**：这是「不假装」的代价——错字由模型自己写出来，会进入 `session` 事件、改变 KV Cache 前缀，结果也不像展示层那样逐字可复现；默认关闭，配置里显式写 `"mode": "native"`（或 `install.mjs --mode native`）才生效，展示层在该模式下自动让位。
+- **display 模式仅处展示层**：如果用户复制的是渲染后的文字，复制到的是转化文；需要原文时切到 `原文` 或从会话记录/导出日志取（会话记录始终是原文）。
 - **有意不提供 `edit_events`（回退修正）**：展示层只做确定性替换；`self_correction_prob` 在前瞻阶段拦截错误，不输出再撤回。
 - **遮蔽整个 `assistant-step` 节点渲染器**：dsh 的 slot 机制只允许同 key 低优先级替换、不允许“包装”，且子插槽只能由官方条目声明。因此替换后的消息不再渲染图片附件块、文件提及链接菜单与选区手势交互；推理块以简易 `<details>` 呈现。文本正文、流式输出、分组（`groupPart`）与错误注入均正常。
 - **前端配置为构建期内联**：dsh 客户端插件加载器不向客户端条目传入宿主行配置，所以改配置后要重新构建前端 bundle（宿主 schema 仍保留全部字段，CLI 与 schema 校验使用同一份 JSON）。

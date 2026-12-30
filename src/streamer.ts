@@ -249,6 +249,8 @@ export function humanizeForDisplay(
   config: HumanizerConfig,
   seedKey = '',
 ): { surface: string; original: string; errors: ReturnType<ErrorManifest['toArray']> } {
+  // Native mode: the model already writes the slips; never transform twice.
+  if (config.mode === 'native') return { surface: text, original: text, errors: [] };
   const out = humanizeText(text, config, seedKey);
   return { surface: out.surface, original: text, errors: out.errors };
 }

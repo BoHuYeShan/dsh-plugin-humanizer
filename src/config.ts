@@ -6,6 +6,16 @@ export const DEFAULT_WHITELIST_PATTERNS = ['https?://\\S+', '[A-Za-z0-9_]+', '\\
 export type DisplayView = 'surface' | 'original';
 
 /**
+ * How humanization is applied.
+ * - `display`: the model writes normally; the browser display layer injects
+ *   surface typos into a view-only copy (session history stays clean).
+ * - `native`: the model itself writes in character. The host registers a
+ *   system-prompt section (and the `humanize_plan` tool) so the model applies
+ *   typos subjectively; the display layer steps aside to avoid double typos.
+ */
+export type HumanizerMode = 'display' | 'native';
+
+/**
  * One configured probabilistic replacement preference.
  * When an error site lands on `target`, the planner picks this surface with
  * probability `prob` (weights are normalised across preferences for the same
@@ -66,6 +76,10 @@ export interface HumanizerConfig {
   default_view: DisplayView;
   /** Enable the homophone-pun helper (tool + CLI). */
   puns_enabled: boolean;
+  /** Humanization mode: display-layer post-replacement (default) or model-native prompt/tool. */
+  mode: HumanizerMode;
+  /** Extra persona instructions appended to the native-mode system prompt section. */
+  native_prompt: string;
 }
 
 export interface HumanizerConfigInput
@@ -101,6 +115,8 @@ export function defaultConfig(): HumanizerConfig {
     replacement_preferences: [],
     default_view: 'surface',
     puns_enabled: true,
+    mode: 'display',
+    native_prompt: '',
   };
 }
 
@@ -196,6 +212,8 @@ export function resolveConfig(input: HumanizerConfigInput = {}): HumanizerConfig
 
   merged.enabled = merged.enabled !== false;
   merged.puns_enabled = merged.puns_enabled !== false;
+  merged.mode = input.mode === 'native' ? 'native' : 'display';
+  merged.native_prompt = typeof input.native_prompt === 'string' ? input.native_prompt.trim() : '';
   merged.whitelist_patterns = merged.whitelist_patterns.filter((p) => typeof p === 'string' && p.length > 0);
   merged.protected_words = merged.protected_words.filter((w) => typeof w === 'string' && w.length > 0);
   return merged;

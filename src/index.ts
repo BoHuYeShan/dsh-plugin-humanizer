@@ -13,19 +13,31 @@
  *   client bundle (`config.json` -> `src/generated/data.ts`).
  * - `homophone_pun` tool: read-only homophone / near-homophone pun suggestions
  *   with explanations, usable for role-play banter or comprehension.
+ * - Native mode (`mode: "native"`, opt-in): registers a system-prompt persona
+ *   section (`ctx.systemPrompt.section`) plus the `humanize_plan` tool, so the
+ *   model itself writes with human-like slips instead of the display layer
+ *   faking them afterwards. Native mode writes typos into session history.
  *
  * Protocol notes (verified against @deepseek-ai/dsh 0.2.2-rc.1):
  * - ESM namespace plugin: export `name`, `inject`, `Config`, `apply`; no default export.
  * - Tools are registered through `ctx.tools.register(defineTool({...}))`.
+ * - Prompt sections are registered through `ctx.systemPrompt.section({ name, order, text })`.
  */
 import z from '@deepseek-ai/schemastery';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Context } from '@deepseek-ai/cordis';
 import { DEFAULT_WHITELIST_PATTERNS, defaultConfig, resolveConfig, type HumanizerConfigInput } from './config.js';
 import { suggestPuns } from './pun/index.js';
+import { humanizeText } from './streamer.js';
+import {
+  buildNativePrompt,
+  NATIVE_SECTION_NAME,
+  NATIVE_SECTION_ORDER,
+  PLAN_TOOL_NAME,
+} from './native.js';
 
 export const name = 'humanizer';
-export const inject = ['tools'];
+export const inject = ['tools', 'systemPrompt'];
 
 const defaults = defaultConfig();
 
@@ -75,6 +87,14 @@ export const Config = z.object({
     .default(defaults.default_view)
     .description('Initial browser view: "surface" (transformed) or "original".'),
   puns_enabled: z.boolean().default(defaults.puns_enabled),
+  mode: z
+    .string()
+    .default(defaults.mode)
+    .description('"display": browser display-layer replacement (default, history stays clean); "native": model-native prompt/tool mode.'),
+  native_prompt: z
+    .string()
+    .default(defaults.native_prompt)
+    .description('Extra persona instructions appended to the native-mode system prompt section.'),
 });
 
 /** Register the homophone-pun tool on a dsh context. Display humanization happens in the browser. */
@@ -136,5 +156,88 @@ export function apply(ctx: Context, input: HumanizerConfigInput = {}): void {
         }),
       }),
     );
+  }
+
+  // Native mode: let the model itself do the "human typing" via a system
+  // prompt persona + an optional planner tool. Opt-in only — typos written
+  // this way land in session history and change the KV-cache prefix.
+  if (cfg.enabled && cfg.mode === 'native') {
+    if (ctx.systemPrompt && typeof ctx.systemPrompt.section === 'function') {
+      ctx.systemPrompt.section({
+        name: NATIVE_SECTION_NAME,
+        order: NATIVE_SECTION_ORDER,
+        text: buildNativePrompt(cfg),
+        interpolate: false,
+      });
+    }
+    if (ctx.tools) {
+      ctx.tools.register(
+        defineTool({
+          name: PLAN_TOOL_NAME,
+          description:
+            'Turn a draft Chinese reply into a deterministic "human typing slip" reference version (occasional IME/homophone typos, ' +
+            'idiom misspellings, punctuation slips) according to the configured humanizer settings. Returns the original, the ' +
+            'slipped surface text and an explainable error list; the model decides what to adopt. Only available in native mode.',
+          parameters: {
+            text: { type: 'string', required: true, description: 'Draft reply text to humanize.' },
+            seed_key: {
+              type: 'string',
+              description: 'Optional deterministic seed scope (defaults to "native-plan"); same key + same text => same surface.',
+            },
+          },
+          output: {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                original: { type: 'string', required: true },
+                surface: { type: 'string', required: true },
+                errors: {
+                  type: 'array',
+                  required: true,
+                  items: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                      target: { type: 'string', required: true },
+                      surface: { type: 'string', required: true },
+                      types: { type: 'array', required: true, items: { type: 'string' } },
+                      pinyin: { type: 'string', required: true },
+                      theoretical_rank: { type: 'integer', required: true },
+                      click_rank: { type: 'integer', required: true },
+                      reason: { type: 'string', required: true },
+                      confidence: { type: 'number', required: true },
+                    },
+                  },
+                },
+              },
+            },
+            render: (_args, value) => {
+              const surface = String(value.surface ?? '');
+              const errors = Array.isArray(value.errors) ? (value.errors as Array<{ target: string; surface: string; reason: string }>) : [];
+              const notes = errors.map((e) => `  - ${e.target} → ${e.surface}（${e.reason}）`).join('\n');
+              return [
+                {
+                  type: 'text',
+                  text: errors.length > 0
+                    ? `带手滑的参考版本（${errors.length} 处）：\n${surface}\n${notes}`
+                    : `没有需要手滑的地方，保持原文：\n${surface}`,
+                },
+              ];
+            },
+          },
+          execute(args) {
+            const out = humanizeText(args.text, cfg, args.seed_key ?? 'native-plan');
+            return Promise.resolve({ original: args.text, surface: out.surface, errors: out.errors });
+          },
+          presentCall: (args) => ({
+            card: 'generic',
+            title: 'Humanize draft (native plan)',
+            kind: 'other',
+            rawInput: { text: args.text, seed_key: args.seed_key ?? 'native-plan' },
+          }),
+        }),
+      );
+    }
   }
 }
