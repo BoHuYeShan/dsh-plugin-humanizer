@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "BOHUYESHAN-APB",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BoHuYeShan/dsh-plugin-humanizer.git"
+  },
+  "homepage": "https://github.com/BoHuYeShan/dsh-plugin-humanizer#readme",
+  "bugs": {
+    "url": "https://github.com/BoHuYeShan/dsh-plugin-humanizer/issues"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh",
