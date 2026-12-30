@@ -264,6 +264,8 @@ test('AGENTS.md and README expose the agent deployment flow and install commands
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   for (const needle of [
     'AGENTS.md',
+    'CHANGELOG.md',
+    './LICENSE',
     'scripts/install.mjs --profile web --rate 2.5 --puns on',
     'scripts/install.mjs --profile web --interactive',
     '复制给 Agent',
@@ -271,4 +273,15 @@ test('AGENTS.md and README expose the agent deployment flow and install commands
   ]) {
     assert.ok(readme.includes(needle), `README.md should contain ${needle}`);
   }
+
+  // Licensing / changelog completeness.
+  const license = readFileSync(join(root, 'LICENSE'), 'utf8');
+  assert.match(license, /^MIT License/);
+  assert.match(license, /Copyright \(c\) 2026/);
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.license, 'MIT');
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('LICENSE'));
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('AGENTS.md'));
+  const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+  assert.match(changelog, /0\.3\.0/);
 });

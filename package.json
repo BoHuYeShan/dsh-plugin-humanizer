@@ -4,6 +4,17 @@
   "description": "DSH plugin: frontend display-layer probabilistic typo humanizer for role-play (view-only, session history and KV cache stay clean) plus a homophone-pun comprehension aid.",
   "type": "module",
   "license": "MIT",
+  "author": "BOHUYESHAN-APB",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "humanizer",
+    "typo-simulator",
+    "ime",
+    "homophone",
+    "role-play"
+  ],
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {
@@ -30,7 +41,9 @@
     "data",
     "config.json",
     "README.md",
-    "AGENTS.md"
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "install:dsh": "node scripts/install.mjs",

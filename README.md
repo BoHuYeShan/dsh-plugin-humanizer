@@ -12,6 +12,8 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 
 > 仅用于测试、教学、输入法模拟与错别字检测评测；不得用于伪造证据、诈骗、冒充他人或绕过审核。
 
+**目录**：[一键安装](#一键安装--交给-agent-部署) · [两个目标](#两个目标) · [目录结构](#目录结构) · [安装与构建](#安装与构建) · [在 dsh 中启用](#在-dsh-中启用) · [前端展示层行为](#前端展示层行为) · [配置](#配置) · [词库扩充](#词库扩充) · [CLI 用法](#cli-用法) · [错误类型覆盖](#错误类型覆盖) · [测试结果](#测试结果) · [设计约束与限制](#设计约束与限制) · [许可证](#许可证)
+
 ---
 
 ## 一键安装 / 交给 Agent 部署
@@ -76,6 +78,8 @@ node scripts/install.mjs --profile web --interactive
 ```
 .
 ├─ AGENTS.md                   # 给 AI Agent 的部署/配置指南（提问清单、一键命令、验证与汇报模板）
+├─ CHANGELOG.md                # 版本变更记录（0.1 → 0.3）
+├─ LICENSE                     # MIT 许可证
 ├─ config.json                 # 运行时配置（内联进前端 bundle；CLI 也直接可用）
 ├─ data/
 │  ├─ lexicon.json             # 词库：1314 个常用词/干扰词 + 1492 个常用字（运行时 pinyin-pro 算拼音）
@@ -298,3 +302,9 @@ npm test
 - 词库 1314 词 + 1492 字，生僻词、专业术语、人名地名仍建议放进 `protected_words` 或补充进 `scripts/expand-lexicon.mjs`。
 - 仅处展示层：如果用户复制的是渲染后的文字，复制到的是转化文；需要原文时切到 `原文` 或从会话记录/导出日志取（会话记录始终是原文）。
 - 之前的 Python 版本尝试与本插件无关；当前实现不依赖 pypinyin，若环境里残留可执行 `pip uninstall pypinyin` 清理。
+
+## 许可证
+
+[MIT](./LICENSE) © 2026 BOHUYESHAN-APB
+
+版本变更见 [CHANGELOG.md](./CHANGELOG.md)。
