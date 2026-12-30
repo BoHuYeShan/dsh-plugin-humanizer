@@ -132,7 +132,7 @@ defineTool({
 
 ## 4. 协议验证记录（临时 `DSH_HOME`）
 
-为了不碰现有 profile，用 `DSH_HOME=F:/CODE/cuobiezi/.tmp/dsh-home` 从 `headless` 模板创建了一次性 profile：
+为了不碰现有 profile，用临时 `DSH_HOME`（如 `DSH_HOME=./.tmp/dsh-home`，已在 `.gitignore` 中忽略）从 `headless` 模板创建了一次性 profile：
 
 ```bash
 DSH_HOME=./.tmp/dsh-home dsh --profile humanizer-test \
@@ -143,9 +143,9 @@ DSH_HOME=./.tmp/dsh-home dsh --profile humanizer-test \
 观察到组合树末尾出现：
 
 ```yaml
-# == F:\CODE\cuobiezi\examples\humanizer.patch.yml
+# == <repo>/examples/humanizer.patch.yml
 - id: humanizer
-  name: file:///F:/CODE/cuobiezi/lib/index.js
+  name: file:///<repo>/lib/index.js
   config:
     enabled: true
     seed: 42

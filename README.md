@@ -23,7 +23,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 把下面这段复制给你的 AI Agent（WorkBuddy / Claude Code / 任意能执行命令的 Agent）：
 
 ```text
-请阅读 F:/CODE/cuobiezi/AGENTS.md（dsh-plugin-humanizer 的 Agent 部署指南），按其中流程把插件部署到我的 DeepSeek Harness：
+请阅读本仓库的 AGENTS.md（https://github.com/BoHuYeShan/dsh-plugin-humanizer/blob/main/AGENTS.md，dsh-plugin-humanizer 的 Agent 部署指南），按其中流程把插件部署到我的 DeepSeek Harness：
 1) 先检查 node / dsh 环境和可用 profile，判断是否已经装过；
 2) 用提问工具问我「每 100 字错字概率」和「是否启用谐音判断（homophone_pun）」，等我回答；
 3) 按我的回答运行 scripts/install.mjs 完成配置、构建、写入 profile 并校验；
@@ -35,7 +35,8 @@ Agent 读取的指南就是根目录的 [`AGENTS.md`](./AGENTS.md)：包含环�
 ### 自己一条命令
 
 ```bash
-cd F:/CODE/cuobiezi
+git clone https://github.com/BoHuYeShan/dsh-plugin-humanizer.git
+cd dsh-plugin-humanizer
 npm install
 node scripts/install.mjs --profile web --rate 2.5 --puns on
 ```
@@ -144,7 +145,7 @@ npm test           # gen-data -> tsx --test tests/*.test.ts（49 项）
 推荐用 `scripts/install.mjs`（见上文「一键安装」），它会自动改配置、重建并写入 profile 的 `cordis.patch.yml`。手动方式：
 
 ```bash
-# 1) 临时挂载（不改 profile 文件；示例 patch 指向本仓库宿主入口）
+# 1) 临时挂载（不改 profile 文件；先把示例 patch 里的 <REPO> 换成本仓库的绝对路径）
 dsh --profile my-profile --patch ./examples/humanizer.patch.yml
 # 2) 或安装进 profile 后在 profile 的 cordis.patch.yml 里引用包名 dsh-plugin-humanizer
 # 3) 回滚一键部署：node scripts/install.mjs --profile <name> --uninstall

@@ -10,7 +10,10 @@
 # edit config.json, run `npm run build`, then reload the dsh Web page.
 - insert:
     - id: humanizer
-      name: 'file:///F:/CODE/cuobiezi/lib/index.js'
+      # Host entry. Replace <REPO> with the absolute path of this repository
+      # (forward slashes, e.g. /home/me/dsh-plugin-humanizer or C:/tools/dsh-plugin-humanizer).
+      # Or just run `node scripts/install.mjs`, which writes the real path for you.
+      name: 'file:///<REPO>/lib/index.js'
       config:
         enabled: true
         seed: 42
