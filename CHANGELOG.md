@@ -2,6 +2,14 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的写法，版本号对应 `package.json`。
 
+## Unreleased
+
+### Changed
+
+- README 重写：新增「为什么叫 humanizer」（tokenizer 负责切词、humanizer 负责把 token 装回人样）与「路线图」（打字节奏、口语层、角色打字指纹、语境调节、设置面板、谐音梗 2.0 等）；「复制给 Agent」的 prompt 改成一段口语化的话。
+- 文档去本机路径：README 改用 GitHub 链接与 `git clone`，`examples/humanizer.patch.yml` 的 `name` 改为 `file:///<REPO>/lib/index.js` 占位符，`docs/dsh-plugin-protocol.md` 验证记录改用临时 `DSH_HOME` 与 `<repo>` 占位。
+- `package.json` 补 `repository` / `homepage` / `bugs`。
+
 ## 0.3.0 - 2026-12-30
 
 ### Added

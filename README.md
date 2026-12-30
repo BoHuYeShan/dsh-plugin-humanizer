@@ -1,8 +1,26 @@
 # dsh-plugin-humanizer
 
-DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + 可独立运行的 TypeScript 库 / CLI。
+> 给 DeepSeek Harness（`dsh`）的回复加一点「人味儿」的插件：模型照常说它的话，你看到的却是像人打出来的字——偶尔打错、偶尔同音字点歪、偶尔把成语写成同音别字。再附赠一个只读的谐音梗工具。
 
-**它不碰模型，也不碰会话记录。** 提示词、模型请求、流式输出、`session` 事件、历史消息全部保持模型原文；错字只存在于浏览器渲染层——通过替换 Chat 的助手消息渲染器，把原文在**界面副本**上做有界、可复现、低概率的表面替换。因此：
+## 为什么叫 humanizer
+
+这名字是冲着 `tokenizer` 来的。
+
+- **tokenizer** 是「切词的」：把一句话切成 token 喂给模型；
+- **humanizer** 是「装人的」：把模型吐出来的 token 重新装回一个人打字的样子。
+
+一个负责拆，一个负责装回去，刚好凑成一对。中文里也可以叫它「人味儿器」：不生产内容，只负责在你看它的最后一步，把已经生成好的文字稍微「手滑」一下。
+
+所以这个项目从头到尾就守着一句话：**不动模型，只动你眼前看到的那一层。**
+
+```
+模型输出（原文）──▶ 浏览器渲染层 humanizer ──▶ 你看到的「转化文」
+      │                    │
+      │                    └─ 只在界面副本上替换，可随时切回「原文」对照
+      └─ 会话历史 / KV Cache / 下一轮请求：始终是干净原文
+```
+
+**它不碰模型，也不碰会话记录。** 提示词、模型请求、流式输出、`session` 事件、历史消息全部保持模型原文；错字只存在于浏览器渲染层——通过替换 Chat 的助手消息渲染器，在**界面副本**上做有界、可复现、低概率的表面替换。因此：
 
 - 会话历史与模型上下文仍是干净原文 → **不会破坏上一轮回复的 KV Cache 前缀命中率**；
 - 每条回复上方有 **`转化文` / `原文`** 切换按钮，随时对照、复制或验证原文；
@@ -12,7 +30,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 
 > 仅用于测试、教学、输入法模拟与错别字检测评测；不得用于伪造证据、诈骗、冒充他人或绕过审核。
 
-**目录**：[一键安装](#一键安装--交给-agent-部署) · [两个目标](#两个目标) · [目录结构](#目录结构) · [安装与构建](#安装与构建) · [在 dsh 中启用](#在-dsh-中启用) · [前端展示层行为](#前端展示层行为) · [配置](#配置) · [词库扩充](#词库扩充) · [CLI 用法](#cli-用法) · [错误类型覆盖](#错误类型覆盖) · [测试结果](#测试结果) · [设计约束与限制](#设计约束与限制) · [许可证](#许可证)
+**目录**：[为什么叫 humanizer](#为什么叫-humanizer) · [一键安装](#一键安装--交给-agent-部署) · [两个目标](#两个目标) · [目录结构](#目录结构) · [安装与构建](#安装与构建) · [在 dsh 中启用](#在-dsh-中启用) · [前端展示层行为](#前端展示层行为) · [配置](#配置) · [词库扩充](#词库扩充) · [CLI 用法](#cli-用法) · [错误类型覆盖](#错误类型覆盖) · [路线图](#路线图接下来怎么让它更像人) · [测试结果](#测试结果) · [设计约束与限制](#设计约束与限制) · [许可证](#许可证)
 
 ---
 
@@ -20,17 +38,15 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 
 ### 复制给 Agent（推荐）
 
-把下面这段复制给你的 AI Agent（WorkBuddy / Claude Code / 任意能执行命令的 Agent）：
+把下面这段话丢给你的 AI Agent（WorkBuddy / Claude Code / 任意能执行命令的 Agent），它自己会去读仓库里的部署指南：
 
 ```text
-请阅读本仓库的 AGENTS.md（https://github.com/BoHuYeShan/dsh-plugin-humanizer/blob/main/AGENTS.md，dsh-plugin-humanizer 的 Agent 部署指南），按其中流程把插件部署到我的 DeepSeek Harness：
-1) 先检查 node / dsh 环境和可用 profile，判断是否已经装过；
-2) 用提问工具问我「每 100 字错字概率」和「是否启用谐音判断（homophone_pun）」，等我回答；
-3) 按我的回答运行 scripts/install.mjs 完成配置、构建、写入 profile 并校验；
-4) 按 AGENTS.md 的汇报模板告诉我结果、生效方式和回滚命令。
+帮我装一下 dsh-plugin-humanizer 这个 DeepSeek Harness 插件，仓库在 https://github.com/BoHuYeShan/dsh-plugin-humanizer 。
+先看仓库根目录的 AGENTS.md，按里面的步骤来；动手之前先问我两件事：每 100 字想打错几个字（错字概率），以及要不要开谐音判断（homophone_pun）。
+装完告诉我怎么生效、怎么回滚。
 ```
 
-Agent 读取的指南就是根目录的 [`AGENTS.md`](./AGENTS.md)：包含环境检查、必须向用户确认的两个问题（错字概率、谐音判断）、一键部署命令、验证步骤、汇报模板、字段速查、回滚与排障。
+Agent 读完 [`AGENTS.md`](./AGENTS.md) 会照做：检查 node / dsh 环境和可用 profile、判断有没有装过、用提问工具问你那两个问题，然后跑 `scripts/install.mjs` 完成配置、构建、写入 profile 并校验，最后按模板汇报结果和回滚命令。
 
 ### 自己一条命令
 
@@ -132,17 +148,17 @@ npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
 npm test           # gen-data -> tsx --test tests/*.test.ts（49 项）
 ```
 
-`npm run build` 会：
+`npm run build` 会做三件事：
 
 1. 读取 `data/lexicon.json`、`data/habits.json` 与根目录 `config.json`，生成 `src/generated/data.ts`（核心引擎不再依赖 `node:fs`，可整体跑在浏览器里）；
-2. `tsc` 输出宿主侧 `lib/index.js`、CLI 等；
-3. `esbuild` 把 `src/client/index.tsx` + 引擎 + 词库 + 配置 + pinyin-pro 打成 `lib/client.js`（`window.__ModuleLoader__.load({ id, factory })` 格式；`react`、`react/jsx-runtime`、`@deepseek-ai/dsh-client-ui-primitives` 作为共享基座保持 external）。
+2. 用 `tsc` 输出宿主侧 `lib/index.js`、CLI 等；
+3. 用 `esbuild` 把 `src/client/index.tsx` + 引擎 + 词库 + 配置 + pinyin-pro 打成 `lib/client.js`（`window.__ModuleLoader__.load({ id, factory })` 格式；`react`、`react/jsx-runtime`、`@deepseek-ai/dsh-client-ui-primitives` 作为共享基座保持 external）。
 
-> **前端配置是构建期内联的**：改 `config.json`（或指定 `node scripts/build-client.mjs --config my-config.json`）后需重新 `npm run build` / `npm run build:client`，再刷新 dsh Web 页面即可生效。
+> **前端配置是构建期内联的**：改 `config.json`（或指定 `node scripts/build-client.mjs --config my-config.json`）后要重新 `npm run build` / `npm run build:client`，再刷新 dsh Web 页面才会生效。
 
 ## 在 dsh 中启用
 
-推荐用 `scripts/install.mjs`（见上文「一键安装」），它会自动改配置、重建并写入 profile 的 `cordis.patch.yml`。手动方式：
+推荐直接用 `scripts/install.mjs`（见上文「一键安装」），它会自动改配置、重建并写入 profile 的 `cordis.patch.yml`。想手动来也可以：
 
 ```bash
 # 1) 临时挂载（不改 profile 文件；先把示例 patch 里的 <REPO> 换成本仓库的绝对路径）
@@ -151,9 +167,9 @@ dsh --profile my-profile --patch ./examples/humanizer.patch.yml
 # 3) 回滚一键部署：node scripts/install.mjs --profile <name> --uninstall
 ```
 
-- **宿主半侧**只提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**，模型输出与会话日志原样保存。
-- **浏览器半侧**由 dsh 的客户端模块系统按 `package.json` 的 `dsh.client`（`platform: "web"`）自动扫描并加载 `lib/client.js`；它向 `conversation.chat.node` 插槽注册 `key: "assistant-step"`、`priority: -100`，遮蔽官方的助手节点渲染器。
-- 页面打开 dsh Web GUI 后，每条助手回复顶部出现 `转化文 | 原文` 小切换条；默认视图由 `config.json` 的 `default_view` 决定（`surface` 或 `original`）。
+- **宿主端**只提供配置 schema 与 `homophone_pun` 工具，**不订阅 `llm/stream`**，模型输出和会话日志原样保存。
+- **浏览器端**由 dsh 的客户端模块系统按 `package.json` 的 `dsh.client`（`platform: "web"`）自动扫描并加载 `lib/client.js`；它向 `conversation.chat.node` 插槽注册 `key: "assistant-step"`、`priority: -100`，遮蔽官方的助手节点渲染器。
+- 打开 dsh Web GUI 后，每条助手回复顶部会出现 `转化文 | 原文` 小切换条；默认视图由 `config.json` 的 `default_view` 决定（`surface` 或 `original`）。
 
 ## 前端展示层行为
 
@@ -282,6 +298,32 @@ surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直�
 | 成语语境误用 | 仅完整成语出现时触发（`data/idioms.json` + `idiom_typo_prob`），如 按部就班→按步就班 |
 | 谐音梗 | `homophone_pun` / `--puns` 输出同音、近音候选 + 解释 |
 
+## 路线图：接下来怎么让它更像人
+
+现在的版本（0.3）解决的是「错字像不像真人打字」；接下来想补的是「整段话像不像真人在说」。方向都在展示层做，仍然不碰模型和会话历史。
+
+**已经有**
+
+- 展示层注入、`转化文 / 原文` 切换、固定 seed 可复现
+- 前后鼻音 / 平翘舌 / 模糊音、候选误点、习惯字、手误、标点
+- 概率替换偏好、完整成语语境触发、谐音梗工具
+- 一键部署脚本 + 给 Agent 的部署指南
+
+**接下来想做（按优先级排，版本号未定）**
+
+1. **打字节奏**：流式回复按字吐出，偶尔停顿、偶尔回删重打；只在展示层模拟，不动真实流。
+2. **口语层**：句尾语气词（啦 / 嘛 / 呀 / 吧 / 哦）、口头禅、重复与自我纠正（“不是，我是说……”）、省略号和破折号习惯、emoji 与颜文字的使用频率。
+3. **角色打字指纹**：同一个角色固定一套习惯——爱把“的”打成“得”、爱用“~”、一紧张错字就变多——跨消息保持一致。
+4. **语境调节**：按情绪、时间、回复长短动态调错字率。短回复更口语，长回复更克制；深夜和赶时间的时候更容易手滑。
+5. **更像真实输入法的错误**：用 n-gram / 小语言模型给候选排序，覆盖更多同音误用、形近误用和方言口音（n/l、平翘舌、川渝/粤语用词），而不是只靠词表。
+6. **交互小细节**：点错字弹出「原文 / 拼音 / 为什么错」小气泡；一键“假装纠正”；复制时可以选复制原文。
+7. **设置面板**：在 dsh Web 的设置页里用滑块调参、实时预览，不用改 JSON 再重新构建。
+8. **更细的渲染接入**：等 dsh 开放子插槽后，不再整块替换 `assistant-step`，把图片附件、文件提及和选区手势还回来。
+9. **谐音梗 2.0**：结合上下文和角色人设生成梗的解释与接梗建议，支持中英混输和跨语言谐音。
+10. **评测与安全**：用真实错别字语料（SIGHAN、街头招牌）校准分布；数字、金额、日期、专有名词默认保护。
+
+> 路线图是愿望清单，不是承诺。有想法欢迎开 issue，想认领哪条直接提 PR。
+
 ## 测试结果
 
 ```
@@ -299,7 +341,7 @@ npm test
 
 - **有意不提供 `edit_events`（回退修正）**：展示层只做确定性替换；`self_correction_prob` 在前瞻阶段拦截错误，不输出再撤回。
 - **遮蔽整个 `assistant-step` 节点渲染器**：dsh 的 slot 机制只允许同 key 低优先级替换、不允许“包装”，且子插槽只能由官方条目声明。因此替换后的消息不再渲染图片附件块、文件提及链接菜单与选区手势交互；推理块以简易 `<details>` 呈现。文本正文、流式输出、分组（`groupPart`）与错误注入均正常。
-- **前端配置为构建期内联**：dsh 客户端插件加载器不向客户端条目传入宿主行配置，所以改配置后需重新构建前端 bundle（宿主 schema 仍保留全部字段，CLI 与 schema 校验使用同一份 JSON）。
+- **前端配置为构建期内联**：dsh 客户端插件加载器不向客户端条目传入宿主行配置，所以改配置后要重新构建前端 bundle（宿主 schema 仍保留全部字段，CLI 与 schema 校验使用同一份 JSON）。
 - 词库 1314 词 + 1492 字，生僻词、专业术语、人名地名仍建议放进 `protected_words` 或补充进 `scripts/expand-lexicon.mjs`。
 - 仅处展示层：如果用户复制的是渲染后的文字，复制到的是转化文；需要原文时切到 `原文` 或从会话记录/导出日志取（会话记录始终是原文）。
 - 之前的 Python 版本尝试与本插件无关；当前实现不依赖 pypinyin，若环境里残留可执行 `pip uninstall pypinyin` 清理。
