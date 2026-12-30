@@ -39,6 +39,8 @@ export interface HumanizerConfig {
   hand_slip_prob: number;
   homophone_prob: number;
   punctuation_prob: number;
+  /** Gate for context-triggered idiom typos (only applied when a full idiom is present). */
+  idiom_typo_prob: number;
   /** Chance that a planned error is caught by lookahead and never emitted. */
   self_correction_prob: number;
   /** Streaming holdback in characters (roughly 1-2 words). */
@@ -85,6 +87,7 @@ export function defaultConfig(): HumanizerConfig {
     hand_slip_prob: 0.08,
     homophone_prob: 0.18,
     punctuation_prob: 0.05,
+    idiom_typo_prob: 0.35,
     self_correction_prob: 0.15,
     lookahead_chars: 6,
     lookahead_words: 2,
@@ -170,6 +173,7 @@ export function resolveConfig(input: HumanizerConfigInput = {}): HumanizerConfig
     'hand_slip_prob',
     'homophone_prob',
     'punctuation_prob',
+    'idiom_typo_prob',
     'self_correction_prob',
   ] as const) {
     merged[key] = clampProb(key, merged[key], base[key]);

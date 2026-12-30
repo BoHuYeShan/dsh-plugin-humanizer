@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "seed": 42,
+  "error_rate_per_100_chars": 100,
+  "self_correction_prob": 0,
+  "nasal_confusion_prob": 0,
+  "flat_retroflex_prob": 0,
+  "fuzzy_sound_prob": 0,
+  "habit_word_prob": 0,
+  "candidate_click_prob": 0,
+  "hand_slip_prob": 0,
+  "homophone_prob": 0,
+  "punctuation_prob": 0,
+  "idiom_typo_prob": 1,
+  "use_default_habits": false
+}

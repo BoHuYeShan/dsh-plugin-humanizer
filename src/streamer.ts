@@ -1,4 +1,5 @@
 import { compileWhitelist, type HumanizerConfig } from './config.js';
+import { IDIOM_DATA } from './generated/data.js';
 import { getLexicon } from './ime.js';
 import { ErrorManifest } from './manifest.js';
 import { ErrorPlanner } from './planner.js';
@@ -25,6 +26,7 @@ export class TypoStreamer {
   private readonly whitelist: RegExp[];
   private readonly protectedWords: string[];
   private readonly lexicon: Map<string, unknown>;
+  private readonly idioms: string[];
   private readonly holdback: number;
 
   private pending = '';
@@ -42,6 +44,7 @@ export class TypoStreamer {
     this.whitelist = compileWhitelist(this.cfg.whitelist_patterns);
     this.protectedWords = [...this.cfg.protected_words].sort((a, b) => b.length - a.length);
     this.lexicon = getLexicon();
+    this.idioms = Object.keys(IDIOM_DATA).sort((a, b) => b.length - a.length);
     this.holdback = Math.max(4, this.cfg.lookahead_chars);
   }
 
@@ -84,6 +87,21 @@ export class TypoStreamer {
       return { text: m[0], wait: false };
     }
     return null;
+  }
+
+  /** Complete idiom starting at pos, or ''. */
+  private matchIdiom(pos: number): string {
+    for (const idiom of this.idioms) {
+      if (this.pending.startsWith(idiom, pos)) return idiom;
+    }
+    return '';
+  }
+
+  /** True when the pending tail at pos is a proper prefix of some idiom (wait for more text). */
+  private isIdiomPrefixAt(pos: number): boolean {
+    const rest = this.pending.slice(pos);
+    if (!rest) return false;
+    return this.idioms.some((idiom) => idiom.length > rest.length && idiom.startsWith(rest));
   }
 
   /** Longest lexicon word (len 2..4) starting at pos, or ''. */
@@ -152,9 +170,23 @@ export class TypoStreamer {
         continue;
       }
 
-      // 4. Chinese text: bounded lookahead, then word/character planning.
+      // 4. Chinese text: bounded lookahead, then idiom/word/character planning.
       if (CJK.test(ch)) {
         if (!flushing && this.pending.length - pos <= this.holdback) break;
+        const idiom = this.matchIdiom(pos);
+        if (idiom) {
+          const plan = this.planner.planIdiom(idiom, this.unitIndex);
+          this.unitIndex++;
+          if (plan) {
+            this.manifest.add(plan);
+            append(plan.surface);
+          } else {
+            append(idiom);
+          }
+          consume(idiom.length);
+          continue;
+        }
+        if (!flushing && this.isIdiomPrefixAt(pos)) break;
         const word = this.matchWord(pos);
         const unit = word || ch;
         const plan = this.planner.planText(unit, this.unitIndex, { isWord: word.length > 1 });

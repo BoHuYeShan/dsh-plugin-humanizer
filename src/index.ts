@@ -52,6 +52,10 @@ export const Config = z.object({
   hand_slip_prob: z.number().default(defaults.hand_slip_prob),
   homophone_prob: z.number().default(defaults.homophone_prob),
   punctuation_prob: z.number().default(defaults.punctuation_prob),
+  idiom_typo_prob: z
+    .number()
+    .default(defaults.idiom_typo_prob)
+    .description('Gate for context-triggered idiom typos; only applies when a complete idiom appears.'),
   self_correction_prob: z.number().default(defaults.self_correction_prob),
   lookahead_chars: z.number().default(defaults.lookahead_chars),
   lookahead_words: z.number().default(defaults.lookahead_words),

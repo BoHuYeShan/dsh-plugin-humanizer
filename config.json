@@ -10,6 +10,7 @@
   "hand_slip_prob": 0.08,
   "homophone_prob": 0.18,
   "punctuation_prob": 0.05,
+  "idiom_typo_prob": 0.35,
   "self_correction_prob": 0.05,
   "lookahead_chars": 6,
   "lookahead_words": 2,

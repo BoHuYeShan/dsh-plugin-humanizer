@@ -28,12 +28,14 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ├─ config.json                 # 运行时配置（内联进前端 bundle；CLI 也直接可用）
 ├─ data/
 │  ├─ lexicon.json             # 词库：1314 个常用词/干扰词 + 1492 个常用字（运行时 pinyin-pro 算拼音）
+│  ├─ idioms.json              # 成语语境表：正确成语 -> 误写形式（仅完整成语出现时触发）
 │  └─ habits.json              # 默认习惯字偏置表（因为→应位、中心→中兴…）
 ├─ docs/
 │  └─ dsh-plugin-protocol.md   # 实测 dsh 0.2.2-rc.1 插件 / 前端协议摘录
 ├─ examples/
 │  ├─ humanizer.patch.yml      # 挂载到 dsh profile 的 patch 示例
 │  ├─ preferences-config.json  # 复现“因为→应位 / 中心→中兴”的偏好配置
+│  ├─ idiom-config.json        # 只启用成语语境触发的演示配置
 │  └─ demo-config.json         # 旧的演示配置（兼容保留）
 ├─ scripts/
 │  ├─ gen-data.mjs             # data/*.json + config.json -> src/generated/data.ts（浏览器安全）
@@ -42,21 +44,22 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ├─ src/
 │  ├─ index.ts                 # dsh 宿主入口：name / inject / Config / apply（只注册谐音工具，不监听 llm/stream）
 │  ├─ client/index.tsx         # 前端展示层：替换 assistant-step 渲染器 + 原文/转化文切换
-│  ├─ generated/data.ts        # 自动生成：LEXICON_DATA / DEFAULT_HABITS / RUNTIME_CONFIG
+│  ├─ generated/data.ts        # 自动生成：LEXICON_DATA / DEFAULT_HABITS / IDIOM_DATA / RUNTIME_CONFIG
 │  ├─ cli.ts                   # 命令行（--view surface|original|both）
 │  ├─ config.ts                # 配置默认值、校验（含 replacement_preferences / default_view）
 │  ├─ config-node.ts           # Node 专用：loadConfigFile
 │  ├─ ime.ts                   # 词库、拼音、混淆音变体、IME 候选与点击模型
 │  ├─ handslip.ts              # 邻键/重复/漏键/交换、标点、形近字表
-│  ├─ planner.ts               # ErrorPlanner：错误计划 + 概率替换偏好
-│  ├─ streamer.ts              # TypoStreamer：feed()/flush()，前瞻缓冲，白名单；humanizeForDisplay
+│  ├─ planner.ts               # ErrorPlanner：错误计划 + 概率替换偏好 + 成语语境触发
+│  ├─ streamer.ts              # TypoStreamer：feed()/flush()，前瞻缓冲，白名单，成语整词匹配；humanizeForDisplay
 │  ├─ manifest.ts              # ErrorManifest 数据结构
 │  ├─ pun/index.ts             # 谐音梗推荐
 │  └─ core/index.ts            # 纯库出口（浏览器安全）
 ├─ tests/
 │  ├─ humanizer.test.ts        # 核心行为 15 项
 │  ├─ plugin.test.ts           # 宿主契约 5 项
-│  └─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 13 项
+│  ├─ display.test.ts          # 偏好/词库/候选顺序/前端 bundle 13 项
+│  └─ idiom.test.ts            # 成语语境触发 7 项
 ├─ package.json
 └─ tsconfig.json
 ```
@@ -68,7 +71,7 @@ DeepSeek Harness（`dsh`）的**前端展示层**“人类打字感”插件 + �
 ```bash
 npm install
 npm run build      # gen-data -> tsc (lib/*.js) -> esbuild (lib/client.js)
-npm test           # gen-data -> tsx --test tests/*.test.ts（33 项）
+npm test           # gen-data -> tsx --test tests/*.test.ts（40 项）
 ```
 
 `npm run build` 会：
@@ -115,6 +118,7 @@ dsh --profile my-profile --patch ./examples/humanizer.patch.yml
   "hand_slip_prob": 0.08,
   "homophone_prob": 0.18,
   "punctuation_prob": 0.05,
+  "idiom_typo_prob": 0.35,
   "self_correction_prob": 0.05,
   "lookahead_chars": 6,
   "lookahead_words": 2,
@@ -147,6 +151,22 @@ node lib/cli.js --text "因为中心真正重要。" --config examples/preferenc
 # 2. 中心 -> 中兴 [nasal+candidate_click] zhongxin->zhongxing rank 1 -> 1 | 前后鼻音混淆+候选误点
 ```
 
+### 成语语境触发 `idiom_typo_prob`
+
+- 词表在 `data/idioms.json`：`正确成语 -> [误写形式…]`（如 `"按部就班": ["按步就班"]`），当前 53 条，全部误写形式同时在词库中作为低频率候选。
+- 流式器在中文文本处**先做整词成语匹配**：只有完整成语（如“按部就班”）出现时才把它作为一个整体单元交给 `ErrorPlanner.planIdiom`，按 `error_rate_per_100_chars` × `idiom_typo_prob` 决定是否注入；注入时整条成语一次性替换，manifest 的 `target`/`surface` 是完整成语，`types` 含 `idiom` + `homophone`，原因显示“成语语境误用+同音字误用”。
+- **不完整不触发**：“按部就”“按部就学”“按步就班”都不会命中成语规则；成语未命中时整词原样输出，不会再被通用单字/词策略拆开注入。流式前瞻会等成语收齐（`feed` 可能先不输出），`flush` 时若仍不完整则按普通文本处理。
+- 仍受 `error_rate_per_100_chars`、`self_correction_prob`、`protected_words`、代码块/行内代码白名单约束；`idiom_typo_prob: 0` 可关闭。
+- 示例：
+
+```bash
+node lib/cli.js --text "做事要按部就班，不能急于求成。" --config examples/idiom-config.json --view both
+# original: 做事要按部就班，不能急于求成。
+# surface:  做事要按步就班，不能急于求成。
+# 1. 按部就班 -> 按步就班 [idiom+homophone] anbujiuban->anbujiuban rank 1 -> 2 | 成语语境误用+同音字误用
+node lib/cli.js --text "按部就" --config examples/idiom-config.json --view both   # 不完整：原样输出，0 错误
+```
+
 ## 词库扩充
 
 `data/lexicon.json` 现有 **1314 个词**（249 → 575 → 1062 → 1314）+ **1492 个常用字**，新增内容包括：
@@ -173,6 +193,7 @@ node lib/cli.js --text "因为中心真正重要。" --config examples/preferenc
 node lib/cli.js --text "因为中心真正重要。" --view original
 node lib/cli.js --text "因为中心真正重要。" --view original --json   # {original, surface, view, errors}
 node lib/cli.js --text "因为中心真正重要，我们一起去公园散步吧。" --puns
+node lib/cli.js --text "做事要按部就班，不能急于求成。" --config examples/idiom-config.json --view both
 ```
 
 默认配置 `seed=1` 的角色扮演示例（`error_rate_per_100_chars=2.5`）：
@@ -197,18 +218,19 @@ surface: 笨蛋，今天心苦啦。因为中心真正重要，所以我一直�
 | 概率替换偏好 | `replacement_preferences`（新增） |
 | 手误 | 邻键、重复、漏键、相邻交换、中英文切换 |
 | 标点 / 中英文切换 | 全角→半角、错标点 |
+| 成语语境误用 | 仅完整成语出现时触发（`data/idioms.json` + `idiom_typo_prob`），如 按部就班→按步就班 |
 | 谐音梗 | `homophone_pun` / `--puns` 输出同音、近音候选 + 解释 |
 
 ## 测试结果
 
 ```
 npm test
-# tests 32
-# pass 32
+# tests 40
+# pass 40
 # fail 0
 ```
 
-覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
+覆盖：前后鼻音、平翘舌、模糊音、的/得/地、在/再、己/已、未/末、习惯字、候选点击分布、邻键/重复/漏键/交换、标点切换、白名单（代码块/行内代码/URL/ASCII/数字/人名）、seed 复现与分块无关、前瞻流式不撤回、长文本错误率、谐音梗、**替换偏好（类型推断、概率命中率、与常规策略竞争、错误点与白名单约束）**、**default_view 校验**、**词库/生成数据同步与扩充项存在性**、**扩充词与干扰项的候选排序**、**成语语境触发（完整成语替换与 manifest、不完整/近似不触发、句中多成语、概率与自纠门控、保护词与行内代码、流式等待与分块一致、命中率）**、**客户端 bundle 加载（假 `__ModuleLoader__` + React SSR）：注册 `assistant-step`、priority<0、不重复声明子插槽、默认渲染转化文并输出原文/转化文按钮、`groupPart` 分组**。
 
 另用临时 `DSH_HOME` 验证过真实 `dsh --dump-config-schema` 能导入宿主插件并读取 `replacement_preferences`、`default_view` 等新字段。
 

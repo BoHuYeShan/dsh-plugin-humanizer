@@ -1,4 +1,5 @@
 import type { HumanizerConfig } from './config.js';
+import { IDIOM_DATA } from './generated/data.js';
 import {
   candidatesForPinyinKey,
   classifyPinyinDiff,
@@ -36,6 +37,7 @@ export const TYPE_LABELS: Record<string, string> = {
   hand_slip_swap: '相邻字符交换',
   cn_en_switch: '中英文切换错误',
   punctuation: '标点全半角/中英文切换错误',
+  idiom: '成语语境误用',
 };
 
 export function reasonFor(types: string[]): string {
@@ -122,6 +124,40 @@ export class ErrorPlanner {
     if (!slip) return null;
     const types = ['punctuation', ...(slip.ascii ? ['cn_en_switch'] : [])];
     return this.finish(types, ch, slip.surface, `${ch}->${slip.surface}`, 0, 0);
+  }
+
+  /**
+   * Plan a context-triggered typo for a complete idiom. The streamer only calls
+   * this when the entire idiom is present, so partial fragments never trigger it.
+   */
+  planIdiom(text: string, unitIndex: number): ErrorEntry | null {
+    const variants = IDIOM_DATA[text];
+    if (!variants || variants.length === 0) return null;
+    const len = Array.from(text).length;
+    const pSite = 1 - Math.pow(1 - this.cfg.error_rate_per_100_chars / 100, len);
+    if (this.rng(unitIndex, 'site')() >= pSite) return null;
+    if (this.rng(unitIndex, 'selfcorrect')() < this.cfg.self_correction_prob) return null;
+    if (this.cfg.idiom_typo_prob <= 0 || this.rng(unitIndex, 'idiomgate')() >= this.cfg.idiom_typo_prob) {
+      return null;
+    }
+    const rng = this.rng(unitIndex, 'idiom');
+    const surface = variants[Math.min(variants.length - 1, Math.floor(rng() * variants.length))];
+    if (!surface || surface === text) return null;
+    const targetPy = pinyinOf(text);
+    const surfPy = pinyinOf(surface);
+    const targetKey = targetPy.join('');
+    const surfKey = surfPy.join('');
+    const own = candidatesForPinyinKey(targetKey);
+    const theoreticalRank = own.find((c) => c.word === text)?.rank ?? 0;
+    const clickRank =
+      own.find((c) => c.word === surface)?.rank ??
+      candidatesForPinyinKey(surfKey).find((c) => c.word === surface)?.rank ??
+      0;
+    const types = ['idiom'];
+    const diff = classifyPinyinDiff(targetPy, surfPy);
+    if (diff) types.push(diff);
+    else if (targetKey === surfKey) types.push('homophone');
+    return this.finish(types, text, surface, `${targetKey}->${surfKey}`, theoreticalRank, clickRank);
   }
 
   /** Plan an error for a character or lexicon word, or null. */
